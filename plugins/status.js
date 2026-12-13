@@ -1,4 +1,4 @@
-import { downloadContentFromMessage } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 export default {
@@ -6,7 +6,7 @@ export default {
     const participant = msg.key?.participantAlt || msg.key?.participant
     if (!participant) return
 
-    // 1. LIKE STATUS
+    // 1. LIKE STATUS (🤍)
     if (utils.settings.autoStatusView && utils.settings.autoStatusLike) {
       try {
         await sock.sendMessage('status@broadcast', { 
@@ -16,7 +16,7 @@ export default {
       } catch (e) { console.log('❌ Status Like Failed:', e.message) }
     }
 
-    // 2. MARK AS SEEN
+    // 2. MARK AS SEEN (👁️)
     if (utils.settings.autoStatusView) {
       try { 
         await sock.readMessages([msg.key]) 
@@ -24,13 +24,14 @@ export default {
       } catch (e) { console.log('❌ Status Read Failed:', e.message) }
     }
 
-    // 3. SAVE STATUS TO SELF
+    // 3. SAVE STATUS TO SELF (📲)
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
         const type = Object.keys(body)[0]
-        const media = body[type]
         
+        if (!type) return
+
         let senderNumber = participant.split('@')[0].split(':')[0]
         let senderName = senderNumber
         
@@ -39,26 +40,24 @@ export default {
           if (savedName) senderName = savedName
         }
 
-        const caption = `📲 *Status saved*\nIska status: ${senderName} (@${senderNumber})`
+        const caption = `📲 *Status Saved*\nIska status: ${senderName} (@${senderNumber})`
 
-        if (type === 'imageMessage') {
-          const stream = await downloadContentFromMessage(media, 'image')
-          const chunks = []
-          for await (const c of stream) chunks.push(c)
-          await utils.sendToSelf(sock, { image: Buffer.concat(chunks), caption })
-          console.log('✅ Image Status Saved')
-        } 
-        else if (type === 'videoMessage') {
-          const stream = await downloadContentFromMessage(media, 'video')
-          const chunks = []
-          for await (const c of stream) chunks.push(c)
-          await utils.sendToSelf(sock, { video: Buffer.concat(chunks), caption })
-          console.log('✅ Video Status Saved')
+        // StableBail ka downloadMediaMessage use kar rahe hain
+        if (type === 'imageMessage' || type === 'videoMessage') {
+          const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
+          
+          if (type === 'imageMessage') {
+            await utils.sendToSelf(sock, { image: buffer, caption })
+            console.log('✅ Image Status Saved to Yourself')
+          } else if (type === 'videoMessage') {
+            await utils.sendToSelf(sock, { video: buffer, caption })
+            console.log('✅ Video Status Saved to Yourself')
+          }
         } 
         else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` })
-          console.log('✅ Text Status Saved')
+          console.log('✅ Text Status Saved to Yourself')
         }
       } catch (e) {
         console.log('❌ Status Save Failed:', e.message)
