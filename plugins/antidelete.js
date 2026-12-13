@@ -1,11 +1,9 @@
 import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
-import { unwrapMessage, getSelfJid } from '../index.js'
+import { unwrapMessage } from '../index.js'
 
-// Media Buffer Memory Cache (Taaki delete hote hi turant mile)
 const mediaCache = new Map()
 
 export default {
-  // 1. Jab bhi koi naya message aaye, usko chup-chaap download karke cache karo
   onMedia: async (sock, msg, utils) => {
     if (msg.key?.fromMe) return
     if (msg.key?.remoteJid === 'status@broadcast') return
@@ -38,7 +36,6 @@ export default {
     }
   },
 
-  // 2. Jab koi message delete kare, toh bhejo
   onDelete: async (sock, protocolMsg, utils) => {
     if (!utils.settings.antiDelete) return
     
@@ -57,23 +54,36 @@ export default {
       return
     }
 
-    // Number / Naam completely hata diya hai
-    const label = `🗑️ *Deleted Message*`
+    // --- FIX: Sender ka number/naam nikalne ka sahi tarika ---
+    let sender = key.participant || cachedMsg?.key?.participant || cachedMsg?.key?.remoteJid || key.remoteJid
+    
+    // Agar group hai aur participant LID (@lid) format mein hai, toh usko normal number (@s.whatsapp.net) banane ki koshish
+    let senderNumber = sender.split('@')[0]
+    if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
+      try {
+        const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
+        if (pnJid) senderNumber = pnJid.split('@')[0]
+      } catch (e) {}
+    }
+
+    // Naam dhoondo contacts se, nahi mila toh number dikhao
+    const senderName = utils.contactNames.get(sender) || senderNumber
+    const label = `🗑️ *Deleted Message*\nFrom: @${senderNumber} (${senderName})`
 
     try {
       if (cachedData) {
         if (cachedData.type === 'text') {
-          await utils.sendToSelf(sock, { text: `${label}\n\n${cachedData.text}` })
+          await utils.sendToSelf(sock, { text: `${label}\n\n${cachedData.text}`, mentions: [sender] })
         } else if (cachedData.type === 'imageMessage') {
-          await utils.sendToSelf(sock, { image: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}` })
+          await utils.sendToSelf(sock, { image: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}`, mentions: [sender] })
         } else if (cachedData.type === 'videoMessage') {
-          await utils.sendToSelf(sock, { video: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}` })
+          await utils.sendToSelf(sock, { video: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}`, mentions: [sender] })
         } else if (cachedData.type === 'audioMessage') {
-          await utils.sendToSelf(sock, { audio: cachedData.buffer, mimetype: cachedData.mimetype || 'audio/mpeg', ptt: !!cachedData.ptt })
+          await utils.sendToSelf(sock, { audio: cachedData.buffer, mimetype: cachedData.mimetype || 'audio/mpeg', ptt: !!cachedData.ptt, mentions: [sender] })
         } else if (cachedData.type === 'stickerMessage') {
-          await utils.sendToSelf(sock, { sticker: cachedData.buffer })
+          await utils.sendToSelf(sock, { sticker: cachedData.buffer, mentions: [sender] })
         } else if (cachedData.type === 'documentMessage') {
-          await utils.sendToSelf(sock, { document: cachedData.buffer, mimetype: cachedData.mimetype, fileName: cachedData.fileName, caption: `${label}\n\n${cachedData.caption}` })
+          await utils.sendToSelf(sock, { document: cachedData.buffer, mimetype: cachedData.mimetype, fileName: cachedData.fileName, caption: `${label}\n\n${cachedData.caption}`, mentions: [sender] })
         }
       } 
       else if (cachedMsg?.message) {
@@ -82,7 +92,7 @@ export default {
         
         if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${label}\n\n${text}` })
+          await utils.sendToSelf(sock, { text: `${label}\n\n${text}`, mentions: [sender] })
         } else if (body[type]) {
           const stream = await downloadContentFromMessage(body[type], type.replace('Message', '').toLowerCase())
           const chunks = []
@@ -90,8 +100,8 @@ export default {
           const buffer = Buffer.concat(chunks)
           
           const caption = `${label}${body[type].caption ? `\n\n${body[type].caption}` : ''}`
-          if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption })
-          else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption })
+          if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption, mentions: [sender] })
+          else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption, mentions: [sender] })
           else if (type === 'audioMessage') await utils.sendToSelf(sock, { audio: buffer, mimetype: body[type].mimetype || 'audio/mpeg', ptt: !!body[type].ptt })
           else if (type === 'stickerMessage') await utils.sendToSelf(sock, { sticker: buffer })
         }
