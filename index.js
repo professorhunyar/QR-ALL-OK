@@ -125,7 +125,9 @@ async function connect() {
     printQRInTerminal: false,
     markOnlineOnConnect: false,
     syncFullHistory: false,
-    generateHighQualityLinkPreview: false
+    generateHighQualityLinkPreview: false,
+    browser: ['SMB', 'Android', '15'], // WhatsApp Business compatible identity
+    getMessage: async (key) => messageCache.get(key?.id) || undefined
   })
 
   sock.ev.on('creds.update', saveCreds)
@@ -134,9 +136,9 @@ async function connect() {
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && !state.creds.registered) {
-      console.log('\n📱 SCAN THIS QR WITH WHATSAPP:\n')
+      console.log('\n📱 SCAN THIS QR WITH WHATSAPP BUSINESS:\n')
       qrcode.generate(qr, { small: true })
-      console.log('\nWhatsApp → Linked Devices → Link a Device\n')
+      console.log('\nWhatsApp Business → Linked Devices → Link a Device\n')
     }
 
     if (connection === 'open') {
