@@ -2,24 +2,21 @@ import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 // Status ko double save hone se rokne ke liye
-const processedStatus = new Set()
+const processedStatus = new Set() 
 
 export default {
   onStatus: async (sock, msg, utils) => {
     if (!msg.key?.id) return
 
-    // Agar ye status pehle process ho chuka hai toh skip karo
+    // Double status rokne ka fix
     if (processedStatus.has(msg.key.id)) return
     processedStatus.add(msg.key.id)
-    
-    // Purane IDs delete karo taaki memory full na ho
-    if (processedStatus.size > 500) {
-      processedStatus.delete(processedStatus.values().next().value)
-    }
+    if (processedStatus.size > 100) processedStatus.delete(processedStatus.values().next().value)
 
     let participant = msg.key?.participantAlt || msg.key?.participant || ''
     if (!participant) return
 
+    // LID fix
     if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
@@ -62,21 +59,35 @@ export default {
 
         const caption = `📲 *Status Saved*\nIska status: ${senderName} (@${senderNumber})`
 
+        // Thumbnail fix: jpegThumbnail bhejne se foran photo dikhegi
+        const options = {
+          caption,
+          jpegThumbnail: Buffer.from([]) 
+        }
+
         if (type === 'imageMessage' || type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption })
-          else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption })
+          
+          if (type === 'imageMessage') {
+            await utils.sendToSelf(sock, { image: buffer, ...options })
+            console.log(`✅ Image Status of ${senderNumber} Saved`)
+          } else if (type === 'videoMessage') {
+            await utils.sendToSelf(sock, { video: buffer, ...options })
+            console.log(`✅ Video Status of ${senderNumber} Saved`)
+          }
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` })
+          console.log(`✅ Text Status of ${senderNumber} Saved`)
         }
-      } catch (e) {}
+      } catch (e) {
+        console.log('❌ Status Save Failed:', e.message)
+      }
     }
   },
   
   commands: {
     status: async (sock, msg, args, utils) => {
-      // (Purana wala .status on/off command yahan rahega)
       const val = args[0]?.toLowerCase()
       if (val === 'on') {
         utils.settings.autoStatusView = true
