@@ -20,6 +20,9 @@ const activePresenceChats = new Set()
 const contactNames = new Map()
 fs.mkdirSync(DATA_DIR, { recursive: true })
 
+// ==========================================
+// DEFAULT SETTINGS (SAB AUTO-ON)
+// ==========================================
 export let settings = {
   autoStatusView: true,
   saveViewedStatusToSelf: true,
@@ -27,8 +30,8 @@ export let settings = {
   antiDelete: true,
   antiDeleteMode: 'p',
   alwaysOnline: true,
-  autoTyping: false,
-  autoRecording: false,
+  autoTyping: true,
+  autoRecording: true,
   autoViewOnce: true
 }
 
@@ -45,6 +48,9 @@ const logger = pino({ level: process.env.LOG_LEVEL || 'silent' })
 let onlineHeartbeat = null
 let presenceHeartbeat = null
 
+// ==========================================
+// UTILITIES
+// ==========================================
 export function unwrapMessage(message) {
   let current = message
   while (current) {
@@ -81,16 +87,13 @@ export async function sendToSelf(sock, content, quotedMessage = null) {
   const jid = getSelfJid(sock)
   if (jid) {
     // Thumbnail fix: Agar image ya video hai, toh WhatsApp ko force karo thumbnail banane ke liye
-    if (content.image && !content.jpegThumbnail) {
-      content.jpegThumbnail = Buffer.from([]) 
-    }
-    if (content.video && !content.jpegThumbnail) {
-      content.jpegThumbnail = Buffer.from([])
-    }
+    if (content.image && !content.jpegThumbnail) content.jpegThumbnail = Buffer.from([]) 
+    if (content.video && !content.jpegThumbnail) content.jpegThumbnail = Buffer.from([])
     
     await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
   }
 }
+
 // ==========================================
 // PLUGIN LOADER
 // ==========================================
@@ -159,7 +162,6 @@ async function connect() {
           await plugin.onConnect(sock, { settings, sendToSelf, contactNames }).catch(e => console.log('Menu error:', e.message))
         }
       }
-      // -----------------------------------
 
       if (onlineHeartbeat) clearInterval(onlineHeartbeat)
       onlineHeartbeat = setInterval(() => settings.alwaysOnline && sock.sendPresenceUpdate('available').catch(() => {}), 25000)
@@ -183,6 +185,7 @@ async function connect() {
       if (!message || !message.message) continue
       const chat = message.key?.remoteJid
 
+      // STATUS BROADCAST
       if (chat === 'status@broadcast') {
         const participant = message.key?.participantAlt || message.key?.participant || ''
         const statusId = `${participant}:${message.key?.id || ''}`
@@ -196,45 +199,44 @@ async function connect() {
         continue
       }
 
+      // DELETE EVENT
       const unwrapped = unwrapMessage(message.message)
       if (unwrapped?.protocolMessage?.type === 0) {
         for (const plugin of plugins) {
-         if (plugin.onDelete) await plugin.onDelete(sock, unwrapped.protocolMessage, { settings, sendToSelf, getCachedMessage, contactNames })
+          if (plugin.onDelete) await plugin.onDelete(sock, unwrapped.protocolMessage, { settings, sendToSelf, getCachedMessage, contactNames })
         }
         continue
       }
 
       cacheMessage(message)
 
+      // INCOMING MEDIA (Auto VV)
       if (!message.key?.fromMe) {
         for (const plugin of plugins) {
-          if (plugin.onMedia) await plugin.onMedia(sock, message, { settings, sendToSelf })
+          if (plugin.onMedia) await plugin.onMedia(sock, message, { settings, sendToSelf, contactNames })
         }
       }
 
+      // PRESENCE
       if (type === 'notify' && !message.key.fromMe && chat) {
         activePresenceChats.add(chat)
         const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
         if (presence) sock.sendPresenceUpdate(presence, chat).catch(() => {})
       }
 
+      // COMMANDS (Sirf apne bheje messages par)
       if (!['notify', 'append'].includes(type) || !message.key.fromMe) continue
       
       let text = getText(message)
-      if (!text.startsWith(PREFIX)) {
-        const stickerHash = message.message?.stickerMessage?.fileSha256 ? Buffer.from(message.message.stickerMessage.fileSha256).toString('base64') : null
-        if (!text) continue
-      }
+      if (!text.startsWith(PREFIX)) continue
 
-      if (text.startsWith(PREFIX)) {
-        const [command, ...args] = text.slice(PREFIX.length).trim().split(/\s+/)
-        const cmd = (command || '').toLowerCase()
+      const [command, ...args] = text.slice(PREFIX.length).trim().split(/\s+/)
+      const cmd = (command || '').toLowerCase()
 
-        for (const plugin of plugins) {
-          if (plugin.commands && plugin.commands[cmd]) {
-            await plugin.commands[cmd](sock, message, args, { settings, saveSettings, sendToSelf, contactNames, chat })
-            break
-          }
+      for (const plugin of plugins) {
+        if (plugin.commands && plugin.commands[cmd]) {
+          await plugin.commands[cmd](sock, message, args, { settings, saveSettings, sendToSelf, contactNames, chat })
+          break
         }
       }
     }
