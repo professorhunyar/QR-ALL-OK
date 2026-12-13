@@ -65,17 +65,12 @@ export default {
       }
 
       const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
-      
-      // THUMBNAIL FIX YAHAN HAI
-      const opts = {
-        caption: label,
-        jpegThumbnail: Buffer.from([])
-      }
 
+      // Sirf caption bhejenge, index.js khud thumbnail handle karega
       if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, { image: buffer, ...opts })
+        await utils.sendToSelf(sock, { image: buffer, caption: label })
       } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, { video: buffer, ...opts })
+        await utils.sendToSelf(sock, { video: buffer, caption: label })
       } else if (found.type === 'audioMessage') {
         await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
         await utils.sendToSelf(sock, { text: label })
@@ -99,16 +94,11 @@ export default {
       try {
         const dummyMsg = { key: msg.key, message: quoted }
         const buffer = await downloadMediaMessage(dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-        
-        const opts = {
-          caption: '*FROM PROFESSOR 🚩*',
-          jpegThumbnail: Buffer.from([])
-        }
 
         if (found.type === 'imageMessage') {
-          await sock.sendMessage(utils.chat, { image: buffer, ...opts }, { quoted: msg })
+          await sock.sendMessage(utils.chat, { image: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
         } else if (found.type === 'videoMessage') {
-          await sock.sendMessage(utils.chat, { video: buffer, ...opts }, { quoted: msg })
+          await sock.sendMessage(utils.chat, { video: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
         } else if (found.type === 'audioMessage') {
           await sock.sendMessage(utils.chat, { audio: buffer, ptt: !!found.media.ptt }, { quoted: msg })
         }
