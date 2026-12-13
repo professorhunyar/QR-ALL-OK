@@ -110,19 +110,30 @@ async function handleIncomingMedia(sock, msg) {
   if (msg.key?.fromMe) return
   if (msg.key?.remoteJid === 'status@broadcast') return
 
-  const all = findAllMedia(msg.message)
+  // View Once ko properly kholne ke liye normalize karo
+  const normalized = normalizeMessageContent(msg.message) || msg.message
+  const all = findAllMedia(normalized)
+  
   if (!all.length) return
 
   const sender = msg.key?.participant || msg.key?.remoteJid || ''
   const senderName = msg.pushName || sender.split('@')[0]
 
   for (const { type, media } of all) {
+    // Agar stub hai (keys nahi hain), toh skip karo. 
+    // Par asli VV aayegi toh yahan se nikal jayegi.
+    if (!hasDownloadKeys(media)) {
+      console.log('⚠️ no keys for', type, '— stub bheja gaya hai, skip kar rahe hain')
+      continue
+    }
+    
     try {
-      console.log('📥 media found:', type, 'from', senderName)
+      console.log('📥 Auto VV / Media found:', type, 'from', senderName)
       const buffer = await downloadMedia(sock, msg.key, msg.message, media, type)
       if (!buffer?.length) throw new Error('empty buffer')
 
-      const caption = `📥 from ${senderName}${media.caption ? `\n\n${media.caption}` : ''}`
+      const caption = `🔐 Auto View Once from ${senderName}${media.caption ? `\n\n${media.caption}` : ''}`
+      
       if (type === 'imageMessage') {
         await sendToSelf(sock, { image: buffer, caption })
       } else if (type === 'videoMessage') {
@@ -133,7 +144,7 @@ async function handleIncomingMedia(sock, msg) {
       } else if (type === 'documentMessage') {
         await sendToSelf(sock, { document: buffer, mimetype: media.mimetype || 'application/octet-stream', fileName: media.fileName || 'file', caption })
       }
-      console.log('✅ sent to self:', type)
+      console.log('✅ Auto-sent to Message Yourself:', type)
     } catch (e) {
       console.log('❌ failed:', type, e.message)
     }
