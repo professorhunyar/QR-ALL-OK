@@ -1,4 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys'
+import { downloadContentFromMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 // Ye function check karega ki message ke andar View Once ka lifafa (wrapper) hai ya nahi
