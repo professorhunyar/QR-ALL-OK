@@ -2,9 +2,8 @@ import qrcode from 'qrcode-terminal'
 import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
-  downloadContentFromMessage,
-  getContentType,
-  fetchLatestBaileysVersion
+  fetchLatestBaileysVersion,
+  Browsers
 } from '@qadeer-xtech/stablebail'
 import pino from 'pino'
 import fs from 'node:fs'
@@ -21,9 +20,6 @@ const activePresenceChats = new Set()
 const contactNames = new Map()
 fs.mkdirSync(DATA_DIR, { recursive: true })
 
-// ==========================================
-// CORE UTILITIES (Plugins inko use karenge)
-// ==========================================
 export let settings = {
   autoStatusView: true,
   saveViewedStatusToSelf: true,
@@ -112,7 +108,7 @@ async function loadPlugins() {
 // CONNECT BOT
 // ==========================================
 async function connect() {
-  await loadPlugins() // Load all plugins first
+  await loadPlugins()
   
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
   const { version, isLatest } = await fetchLatestBaileysVersion()
@@ -126,7 +122,8 @@ async function connect() {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-    browser: ['SMB', 'Android', '15'], // WhatsApp Business compatible identity
+    // WHATSAPP BUSINESS KE LIYE SAHI IDENTITY
+    browser: Browsers.ubuntu('Chrome'), 
     getMessage: async (key) => messageCache.get(key?.id) || undefined
   })
 
@@ -164,7 +161,6 @@ async function connect() {
       if (!message || !message.message) continue
       const chat = message.key?.remoteJid
 
-      // Status Broadcast
       if (chat === 'status@broadcast') {
         const participant = message.key?.participantAlt || message.key?.participant || ''
         const statusId = `${participant}:${message.key?.id || ''}`
@@ -172,14 +168,12 @@ async function connect() {
         savedStatusKeys.add(statusId)
         if (savedStatusKeys.size > 500) savedStatusKeys.delete(savedStatusKeys.values().next().value)
         
-        // Notify Plugins about status
         for (const plugin of plugins) {
           if (plugin.onStatus) await plugin.onStatus(sock, message, { settings, sendToSelf, contactNames })
         }
         continue
       }
 
-      // Revoke / Delete Event
       const unwrapped = unwrapMessage(message.message)
       if (unwrapped?.protocolMessage?.type === 0) {
         for (const plugin of plugins) {
@@ -190,27 +184,23 @@ async function connect() {
 
       cacheMessage(message)
 
-      // Notify Plugins about incoming media (Auto VV)
       if (!message.key?.fromMe) {
         for (const plugin of plugins) {
           if (plugin.onMedia) await plugin.onMedia(sock, message, { settings, sendToSelf })
         }
       }
 
-      // Presence
       if (type === 'notify' && !message.key.fromMe && chat) {
         activePresenceChats.add(chat)
         const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
         if (presence) sock.sendPresenceUpdate(presence, chat).catch(() => {})
       }
 
-      // Command Handling
       if (!['notify', 'append'].includes(type) || !message.key.fromMe) continue
       
       let text = getText(message)
       if (!text.startsWith(PREFIX)) {
         const stickerHash = message.message?.stickerMessage?.fileSha256 ? Buffer.from(message.message.stickerMessage.fileSha256).toString('base64') : null
-        // Sticker commands can be handled via plugin if needed, skipping for now
         if (!text) continue
       }
 
@@ -218,7 +208,6 @@ async function connect() {
         const [command, ...args] = text.slice(PREFIX.length).trim().split(/\s+/)
         const cmd = (command || '').toLowerCase()
 
-        // Find command in plugins
         for (const plugin of plugins) {
           if (plugin.commands && plugin.commands[cmd]) {
             await plugin.commands[cmd](sock, message, args, { settings, saveSettings, sendToSelf, contactNames, chat })
