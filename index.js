@@ -1,6 +1,5 @@
 import http from 'node:http'
-import QRCode from 'qrcode'
-  import makeWASocket, {
+import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
   downloadContentFromMessage,
@@ -8,7 +7,6 @@ import QRCode from 'qrcode'
   fetchLatestBaileysVersion
 } from '@qadeer-xtech/stablebail'
 import pino from 'pino'
-import QRCode from 'qrcode'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -50,6 +48,9 @@ saveSettings()
 const logger = pino({ level: process.env.LOG_LEVEL || 'silent' })
 let onlineHeartbeat = null
 let presenceHeartbeat = null
+
+// Ye variable server crash hone se bachayega
+let qrServerStarted = false 
 
 export function unwrapMessage(message) {
   let current = message
@@ -135,7 +136,7 @@ async function connect() {
   sock.ev.on('contacts.update', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-        if (qr && !state.creds.registered) {
+    if (qr && !state.creds.registered) {
       // --- BROWSER KE LIYE SAFAI SE QR CODE ---
       const server = http.createServer((req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/html' })
@@ -163,13 +164,16 @@ async function connect() {
         `)
       })
       
-      server.listen(3000, () => {
-        console.log('\n======================================')
-        console.log('📱 QR CODE READY!')
-        console.log('Browser mein is link ko kholo (ya IP:3000):')
-        console.log('👉 http://localhost:3000')
-        console.log('======================================\n')
-      })
+      if (!qrServerStarted) {
+        qrServerStarted = true
+        server.listen(3000, () => {
+          console.log('\n======================================')
+          console.log('📱 QR CODE READY!')
+          console.log('Browser mein is link ko kholo (ya IP:3000):')
+          console.log('👉 http://localhost:3000')
+          console.log('======================================\n')
+        })
+      }
       // --- END ---
     }
 
