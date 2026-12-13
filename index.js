@@ -114,6 +114,10 @@ async function connect() {
   const { version, isLatest } = await fetchLatestBaileysVersion()
   console.log('🌐 WhatsApp Web version:', version.join('.'), '| Latest:', isLatest)
 
+  // DYNAMIC IDENTITY (Pairing ke liye Mac, Connect hone ke baad Android)
+  const getBrowser = (registered) =>
+    registered ? Browsers.androidPhone('Chrome') : Browsers.macOS('Safari')
+
   const sock = makeWASocket({
     auth: state,
     version,
@@ -122,8 +126,7 @@ async function connect() {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-    // WHATSAPP BUSINESS KE LIYE SAHI IDENTITY
-       browser: ['SMB', 'Android', '15'],
+    browser: getBrowser(state.creds.registered), // <-- Yahan dynamic browser lagega
     getMessage: async (key) => messageCache.get(key?.id) || undefined
   })
 
