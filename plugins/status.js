@@ -1,4 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys'
+import { downloadContentFromMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 export default {
