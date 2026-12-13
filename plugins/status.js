@@ -1,107 +1,128 @@
 import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
-// Status ko double save hone se rokne ke liye
-const processedStatus = new Set() 
+const processedVV = new Set()
+
+function getViewOnceMedia(node) {
+  if (!node || typeof node !== 'object') return null
+
+  const wrappers = ['viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension']
+  for (const wrapper of wrappers) {
+    if (node[wrapper]?.message) {
+      const inner = unwrapMessage(node[wrapper].message)
+      for (const t of ['imageMessage', 'videoMessage', 'audioMessage']) {
+        if (inner[t]) return { type: t, media: inner[t] }
+      }
+    }
+  }
+
+  const msg = unwrapMessage(node)
+  for (const t of ['imageMessage', 'videoMessage', 'audioMessage']) {
+    if (msg[t] && msg[t].viewOnce === true) {
+      return { type: t, media: msg[t] }
+    }
+  }
+  return null
+}
 
 export default {
-  onStatus: async (sock, msg, utils) => {
-    if (!msg.key?.id) return
-
-    // Double status rokne ka fix
-    if (processedStatus.has(msg.key.id)) return
-    processedStatus.add(msg.key.id)
-    if (processedStatus.size > 100) processedStatus.delete(processedStatus.values().next().value)
-
-    let participant = msg.key?.participantAlt || msg.key?.participant || ''
-    if (!participant) return
-
-    // LID fix
-    if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
-      try {
-        const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
-        if (pnJid) participant = pnJid
-      } catch (e) {}
-    }
-
-    const senderNumber = participant.split('@')[0].split(':')[0]
-    let senderName = senderNumber
+  onMedia: async (sock, msg, utils) => {
+    if (!utils.settings.autoViewOnce) return
     
-    if (utils.contactNames && typeof utils.contactNames.get === 'function') {
-      const savedName = utils.contactNames.get(participant) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
-      if (savedName) senderName = savedName
-    }
+    if (!msg.key?.id) return
+    if (processedVV.has(msg.key.id)) return
+    processedVV.add(msg.key.id)
+    if (processedVV.size > 100) processedVV.delete(processedVV.values().next().value)
 
-    // 1. LIKE
-    if (utils.settings.autoStatusView && utils.settings.autoStatusLike) {
-      try {
-        await sock.sendMessage('status@broadcast', { 
-          react: { text: '🤍', key: msg.key } 
-        }, { statusJidList: [msg.key.participantAlt || msg.key.participant] })
-        console.log(`🤍 Status Liked of ${senderNumber}`)
-      } catch (e) {}
-    }
-
-    // 2. SEEN
-    if (utils.settings.autoStatusView) {
-      try { 
-        await sock.readMessages([msg.key]) 
-        console.log(`👁️ Status Seen of ${senderNumber}`)
-      } catch (e) {}
-    }
-
-    // 3. SAVE
-    if (utils.settings.saveViewedStatusToSelf) {
-      try {
-        const body = unwrapMessage(msg.message)
-        const type = Object.keys(body)[0]
-        if (!type) return
-
-        const caption = `📲 *Status Saved*\nIska status: ${senderName} (@${senderNumber})`
-
-        // Thumbnail fix: jpegThumbnail bhejne se foran photo dikhegi
-        const options = {
-          caption,
-          jpegThumbnail: Buffer.from([]) 
-        }
-
-        if (type === 'imageMessage' || type === 'videoMessage') {
-          const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          
-          if (type === 'imageMessage') {
-            await utils.sendToSelf(sock, { image: buffer, ...options })
-            console.log(`✅ Image Status of ${senderNumber} Saved`)
-          } else if (type === 'videoMessage') {
-            await utils.sendToSelf(sock, { video: buffer, ...options })
-            console.log(`✅ Video Status of ${senderNumber} Saved`)
-          }
-        } else if (type === 'conversation' || type === 'extendedTextMessage') {
-          const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` })
-          console.log(`✅ Text Status of ${senderNumber} Saved`)
-        }
-      } catch (e) {
-        console.log('❌ Status Save Failed:', e.message)
+    const found = getViewOnceMedia(msg.message)
+    if (!found) return 
+    
+    try {
+      const buffer = await downloadMediaMessage(
+        msg,
+        'buffer',
+        {},
+        { reuploadRequest: sock.updateMediaMessage }
+      )
+      
+      if (!buffer || !buffer.length) throw new Error("Empty buffer")
+      
+      let sender = msg.key?.participant || msg.key?.remoteJid || ''
+      
+      if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
+        try {
+          const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
+          if (pnJid) sender = pnJid
+        } catch (e) {}
       }
+
+      let senderNumber = sender.split('@')[0].split(':')[0]
+      let senderName = senderNumber
+      
+      if (utils.contactNames && typeof utils.contactNames.get === 'function') {
+        const savedName = utils.contactNames.get(sender) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
+        if (savedName) senderName = savedName
+      }
+
+      const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
+      
+      // THUMBNAIL FIX YAHAN HAI
+      const opts = {
+        caption: label,
+        jpegThumbnail: Buffer.from([])
+      }
+
+      if (found.type === 'imageMessage') {
+        await utils.sendToSelf(sock, { image: buffer, ...opts })
+      } else if (found.type === 'videoMessage') {
+        await utils.sendToSelf(sock, { video: buffer, ...opts })
+      } else if (found.type === 'audioMessage') {
+        await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
+        await utils.sendToSelf(sock, { text: label })
+      }
+      console.log('✅ Auto VV Sent to Yourself')
+    } catch (e) { 
+      console.log('❌ Auto VV Failed:', e.message) 
     }
   },
-  
+
   commands: {
-    status: async (sock, msg, args, utils) => {
-      const val = args[0]?.toLowerCase()
-      if (val === 'on') {
-        utils.settings.autoStatusView = true
-        utils.settings.saveViewedStatusToSelf = true
-        utils.settings.autoStatusLike = true
-      } else if (val === 'off') {
-        utils.settings.autoStatusView = false
-        utils.settings.saveViewedStatusToSelf = false
-        utils.settings.autoStatusLike = false
-      } else {
-        return sock.sendMessage(utils.chat, { text: `Use .status on/off` })
+    vv: async (sock, msg, args, utils) => {
+      const body = unwrapMessage(msg.message)
+      const quoted = body.extendedTextMessage?.contextInfo?.quotedMessage
+      
+      if (!quoted) return sock.sendMessage(utils.chat, { text: 'Kisi VV message par reply karke .vv bhejein.' })
+      
+      const found = getViewOnceMedia(quoted)
+      if (!found) return sock.sendMessage(utils.chat, { text: '❌ Ye View Once message nahi hai, ya media nahi mila.' })
+      
+      try {
+        const dummyMsg = { key: msg.key, message: quoted }
+        const buffer = await downloadMediaMessage(dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
+        
+        const opts = {
+          caption: '*FROM PROFESSOR 🚩*',
+          jpegThumbnail: Buffer.from([])
+        }
+
+        if (found.type === 'imageMessage') {
+          await sock.sendMessage(utils.chat, { image: buffer, ...opts }, { quoted: msg })
+        } else if (found.type === 'videoMessage') {
+          await sock.sendMessage(utils.chat, { video: buffer, ...opts }, { quoted: msg })
+        } else if (found.type === 'audioMessage') {
+          await sock.sendMessage(utils.chat, { audio: buffer, ptt: !!found.media.ptt }, { quoted: msg })
+        }
+      } catch (e) { 
+        await sock.sendMessage(utils.chat, { text: `❌ Failed: ${e.message}` }) 
       }
-      utils.saveSettings()
-      await sock.sendMessage(utils.chat, { text: `✅ Status Settings Updated` }, { quoted: msg })
+    },
+    vvon: async (sock, msg, args, utils) => { 
+      utils.settings.autoViewOnce = true; utils.saveSettings(); 
+      await sock.sendMessage(utils.chat, {text: '✅ Auto VV ON'}) 
+    },
+    vvoff: async (sock, msg, args, utils) => { 
+      utils.settings.autoViewOnce = false; utils.saveSettings(); 
+      await sock.sendMessage(utils.chat, {text: '❌ Auto VV OFF'}) 
     }
   }
 }
