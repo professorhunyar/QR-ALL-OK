@@ -126,7 +126,7 @@ async function connect() {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-    browser: getBrowser(state.creds.registered), // <-- Yahan dynamic browser lagega
+    browser: getBrowser(state.creds.registered),
     getMessage: async (key) => messageCache.get(key?.id) || undefined
   })
 
@@ -143,8 +143,18 @@ async function connect() {
 
     if (connection === 'open') {
       console.log('✅ PROFESSOR BOT CONNECTED')
+      
+      // --- WELCOME MENU PLUGIN TRIGGER ---
+      for (const plugin of plugins) {
+        if (plugin.onConnect) {
+          await plugin.onConnect(sock, { settings, sendToSelf, contactNames }).catch(e => console.log('Menu error:', e.message))
+        }
+      }
+      // -----------------------------------
+
       if (onlineHeartbeat) clearInterval(onlineHeartbeat)
       onlineHeartbeat = setInterval(() => settings.alwaysOnline && sock.sendPresenceUpdate('available').catch(() => {}), 25000)
+      
       if (presenceHeartbeat) clearInterval(presenceHeartbeat)
       presenceHeartbeat = setInterval(() => {
         const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
