@@ -1,4 +1,4 @@
-import { downloadContentFromMessage, getContentType } from '@whiskeysockets/baileys'
+import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 // Media Buffer Memory Cache (Taaki delete hote hi turant mile)
