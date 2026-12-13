@@ -2,231 +2,121 @@ import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
   downloadContentFromMessage,
-  downloadMediaMessage,
   getContentType,
-  fetchLatestBaileysVersion,
-  normalizeMessageContent,
-  Browsers // <-- YE IMPORT ZAROORI HAI
-} from '@qadeer-xtech/stablebail'
+  fetchLatestBaileysVersion
+} from '@whiskeysockets/baileys'
 import pino from 'pino'
-import qrcode from 'qrcode-terminal'
+import QRCode from 'qrcode'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const AUTH_DIR = './auth_info'
+const PREFIX = process.env.PREFIX || '.'
+const AUTH_DIR = process.env.AUTH_DIR || './auth_info'
 const DATA_DIR = './data'
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json')
-const PREFIX = '.'
 
+const messageCache = new Map()
+const savedStatusKeys = new Set()
+const activePresenceChats = new Set()
+const contactNames = new Map()
 fs.mkdirSync(DATA_DIR, { recursive: true })
 
-let settings = { autoViewOnce: true, autoMedia: true }
+// ==========================================
+// CORE UTILITIES (Plugins inko use karenge)
+// ==========================================
+export let settings = {
+  autoStatusView: true,
+  saveViewedStatusToSelf: true,
+  autoStatusLike: true,
+  antiDelete: true,
+  antiDeleteMode: 'p',
+  alwaysOnline: true,
+  autoTyping: false,
+  autoRecording: false,
+  autoViewOnce: true
+}
+
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
     settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }
   }
-} catch {}
-if (settings.autoViewOnce !== true) settings.autoViewOnce = true
-const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
+} catch (error) { console.error('Settings error:', error.message) }
+
+export const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
 saveSettings()
 
-const logger = pino({ level: 'silent' })
-const messageCache = new Map()
+const logger = pino({ level: process.env.LOG_LEVEL || 'silent' })
+let onlineHeartbeat = null
+let presenceHeartbeat = null
 
-function getSelfJid(sock) {
+export function unwrapMessage(message) {
+  let current = message
+  while (current) {
+    if (current.ephemeralMessage?.message) current = current.ephemeralMessage.message
+    else if (current.viewOnceMessage?.message) current = current.viewOnceMessage.message
+    else if (current.viewOnceMessageV2?.message) current = current.viewOnceMessageV2.message
+    else if (current.viewOnceMessageV2Extension?.message) current = current.viewOnceMessageV2Extension.message
+    else break
+  }
+  return current
+}
+
+export function getText(message) {
+  const m = unwrapMessage(message.message || {})
+  return (m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || '').trim()
+}
+
+export function cacheMessage(message) {
+  if (!message?.key?.id || !message.message) return
+  messageCache.set(`${message.key.remoteJid}:${message.key.id}`, message)
+  if (messageCache.size > 1000) messageCache.delete(messageCache.keys().next().value)
+}
+
+export function getCachedMessage(key) {
+  return messageCache.get(`${key.remoteJid}:${key.id}`) || [...messageCache.values()].find(c => c?.key?.id === key.id)
+}
+
+export function getSelfJid(sock) {
   const raw = sock.user?.id || ''
-  const number = raw.split(':')[0]
-  return number ? `${number}@s.whatsapp.net` : null
+  return raw ? `${raw.split(':')[0]}@s.whatsapp.net` : null
 }
 
-async function sendToSelf(sock, content) {
+export async function sendToSelf(sock, content, quotedMessage = null) {
   const jid = getSelfJid(sock)
-  if (!jid) {
-    console.log('❌ self jid missing')
-    return
-  }
-  await sock.sendMessage(jid, content)
+  if (jid) await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
 }
 
-function cacheMessage(msg) {
-  if (!msg?.key?.id || !msg.message) return
-  messageCache.set(msg.key.id, msg.message)
-  if (messageCache.size > 1000) {
-    const first = messageCache.keys().next().value
-    messageCache.delete(first)
-  }
-}
-
-function findAllMedia(node, out = [], depth = 0) {
-  if (!node || typeof node !== 'object' || depth > 10) return out
-  for (const type of ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage']) {
-    const m = node[type]
-    if (m && typeof m === 'object' && !out.find(x => x.media === m)) {
-      out.push({ type, media: m })
-    }
-  }
-  for (const k of Object.keys(node)) {
-    const v = node[k]
-    if (v && typeof v === 'object') findAllMedia(v, out, depth + 1)
-  }
-  return out
-}
-
-function hasDownloadKeys(media) {
-  if (!media || typeof media !== 'object') return false
-  return Boolean(media.url || media.directPath || media.mediaKey || media.fileEncSha256 || media.fileSha256)
-}
-
-async function downloadMedia(sock, key, msg, media, type) {
-  let msgForDl = msg
-  if (key && sock.updateMediaMessage) {
-    try {
-      const r = await sock.updateMediaMessage({ key, message: msg, messageTimestamp: Date.now() })
-      if (r?.message) msgForDl = r.message
-    } catch {}
-  }
-  if (key) {
-    try {
-      const buf = await downloadMediaMessage(
-        { key, message: msgForDl, messageTimestamp: Date.now() },
-        'buffer',
-        {},
-        { reuploadRequest: sock.updateMediaMessage }
-      )
-      if (Buffer.isBuffer(buf) && buf.length) return buf
-    } catch {}
-  }
-  const all = findAllMedia(msgForDl)
-  const fresh = all.find(x => x.type === type && hasDownloadKeys(x.media)) || all.find(x => hasDownloadKeys(x.media))
-  const m = fresh?.media || media
-  if (!hasDownloadKeys(m)) throw new Error('no media keys')
-  const stream = await downloadContentFromMessage(m, type.replace('Message', '').toLowerCase())
-  const chunks = []
-  for await (const c of stream) chunks.push(c)
-  return Buffer.concat(chunks)
-}
-
-async function handleIncomingMedia(sock, msg) {
-  if (msg.key?.fromMe) return
-  if (msg.key?.remoteJid === 'status@broadcast') return
-
-  // View Once ko properly kholne ke liye normalize karo
-  const normalized = normalizeMessageContent(msg.message) || msg.message
-  const all = findAllMedia(normalized)
+// ==========================================
+// PLUGIN LOADER
+// ==========================================
+const plugins = []
+async function loadPlugins() {
+  const pluginDir = path.join(process.cwd(), 'plugins')
+  if (!fs.existsSync(pluginDir)) fs.mkdirSync(pluginDir)
   
-  if (!all.length) return
-
-  const sender = msg.key?.participant || msg.key?.remoteJid || ''
-  const senderName = msg.pushName || sender.split('@')[0]
-
-  for (const { type, media } of all) {
-    // Agar stub hai (keys nahi hain), toh skip karo. 
-    // Par asli VV aayegi toh yahan se nikal jayegi.
-    if (!hasDownloadKeys(media)) {
-      console.log('⚠️ no keys for', type, '— stub bheja gaya hai, skip kar rahe hain')
-      continue
-    }
-    
+  const files = fs.readdirSync(pluginDir).filter(f => f.endsWith('.js'))
+  for (const file of files) {
     try {
-      console.log('📥 Auto VV / Media found:', type, 'from', senderName)
-      const buffer = await downloadMedia(sock, msg.key, msg.message, media, type)
-      if (!buffer?.length) throw new Error('empty buffer')
-
-      const caption = `🔐 Auto View Once from ${senderName}${media.caption ? `\n\n${media.caption}` : ''}`
-      
-      if (type === 'imageMessage') {
-        await sendToSelf(sock, { image: buffer, caption })
-      } else if (type === 'videoMessage') {
-        await sendToSelf(sock, { video: buffer, caption })
-      } else if (type === 'audioMessage') {
-        await sendToSelf(sock, { audio: buffer, mimetype: media.mimetype || 'audio/ogg; codecs=opus', ptt: !!media.ptt })
-        await sendToSelf(sock, { text: caption })
-      } else if (type === 'documentMessage') {
-        await sendToSelf(sock, { document: buffer, mimetype: media.mimetype || 'application/octet-stream', fileName: media.fileName || 'file', caption })
+      const module = await import(`./plugins/${file}`)
+      if (module.default) {
+        plugins.push(module.default)
+        console.log(`🔌 Plugin loaded: ${file}`)
       }
-      console.log('✅ Auto-sent to Message Yourself:', type)
     } catch (e) {
-      console.log('❌ failed:', type, e.message)
+      console.error(`❌ Failed to load plugin ${file}:`, e.message)
     }
   }
 }
 
-async function handleVVCommand(sock, msg) {
-  const ctx =
-    msg.message?.extendedTextMessage?.contextInfo ||
-    msg.message?.imageMessage?.contextInfo ||
-    msg.message?.videoMessage?.contextInfo ||
-    msg.message?.stickerMessage?.contextInfo
-
-  if (!ctx?.stanzaId) {
-    await sock.sendMessage(msg.key.remoteJid, { text: 'VV message par reply karke .vv likho' }, { quoted: msg })
-    return
-  }
-
-  const cached = messageCache.get(ctx.stanzaId)
-  const source = cached || ctx.quotedMessage
-  if (!source) {
-    await sock.sendMessage(msg.key.remoteJid, { text: '❌ cached message nahi mila' }, { quoted: msg })
-    return
-  }
-
-  const all = findAllMedia(source)
-  if (!all.length) {
-    await sock.sendMessage(msg.key.remoteJid, { text: '❌ is message me media nahi' }, { quoted: msg })
-    return
-  }
-
-  const target = all.find(x => hasDownloadKeys(x.media)) || all[0]
-  try {
-    const buffer = await downloadMedia(
-      sock,
-      { id: ctx.stanzaId, remoteJid: msg.key.remoteJid, participant: ctx.participant, fromMe: false },
-      source,
-      target.media,
-      target.type
-    )
-    if (!buffer?.length) throw new Error('empty')
-
-    const caption = '✅ VV recovered'
-    if (target.type === 'imageMessage') {
-      await sock.sendMessage(msg.key.remoteJid, { image: buffer, caption }, { quoted: msg })
-    } else if (target.type === 'videoMessage') {
-      await sock.sendMessage(msg.key.remoteJid, { video: buffer, caption }, { quoted: msg })
-    } else if (target.type === 'audioMessage') {
-      await sock.sendMessage(msg.key.remoteJid, { audio: buffer, ptt: !!target.media.ptt }, { quoted: msg })
-    } else if (target.type === 'documentMessage') {
-      await sock.sendMessage(msg.key.remoteJid, { document: buffer, fileName: target.media.fileName || 'file', caption }, { quoted: msg })
-    }
-  } catch (e) {
-    await sock.sendMessage(msg.key.remoteJid, { text: `❌ ${e.message}` }, { quoted: msg })
-  }
-}
-
-async function handleCommand(sock, msg) {
-  if (!msg.key?.fromMe) return
-  const text = (msg.message?.conversation || msg.message?.extendedTextMessage?.text || '').trim()
-  if (!text.startsWith(PREFIX)) return
-  const [cmd] = text.slice(PREFIX.length).split(/\s+/)
-  if (cmd === 'vv') {
-    await handleVVCommand(sock, msg)
-  } else if (cmd === 'vvoff') {
-    settings.autoViewOnce = false
-    saveSettings()
-    await sock.sendMessage(msg.key.remoteJid, { text: 'Auto VV OFF' }, { quoted: msg })
-  } else if (cmd === 'vvon') {
-    settings.autoViewOnce = true
-    saveSettings()
-    await sock.sendMessage(msg.key.remoteJid, { text: 'Auto VV ON' }, { quoted: msg })
-  }
-}
-
+// ==========================================
+// CONNECT BOT
+// ==========================================
 async function connect() {
+  await loadPlugins() // Load all plugins first
+  
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
-  const { version } = await fetchLatestBaileysVersion()
-
-  // Dynamic Identity: Pairing ke liye macOS, baad mein Android
-  const getBrowserIdentity = (registered) =>
-    registered ? Browsers.androidPhone('Chrome') : Browsers.macOS('Safari')
+  const { version, isLatest } = await fetchLatestBaileysVersion()
+  console.log('🌐 WhatsApp Web version:', version.join('.'), '| Latest:', isLatest)
 
   const sock = makeWASocket({
     auth: state,
@@ -234,52 +124,124 @@ async function connect() {
     logger,
     printQRInTerminal: false,
     markOnlineOnConnect: false,
-    browser: getBrowserIdentity(state.creds.registered), // <-- YEH LINE
-    getMessage: async (key) => messageCache.get(key?.id) || undefined
+    syncFullHistory: false,
+    generateHighQualityLinkPreview: false
   })
 
-  // ... baaki code (connection.update, messages.upsert) same rahega
   sock.ev.on('creds.update', saveCreds)
+  sock.ev.on('contacts.upsert', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
+  sock.ev.on('contacts.update', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr) {
-      console.log('\n📱 SCAN THIS QR WITH WHATSAPP:\n')
-      qrcode.generate(qr, { small: true })
-      console.log('\nWhatsApp → Linked Devices → Link a Device\n')
+    if (qr && !state.creds.registered) {
+      try {
+        const qrCode = QRCode.create(qr, { errorCorrectionLevel: 'M' })
+        const size = qrCode.modules.size, quiet = 4, total = size + quiet * 2
+        const moduleAt = (x, y) => x >= quiet && y >= quiet && x < quiet + size && y < quiet + size && qrCode.modules.data[(y - quiet) * size + (x - quiet)] === 1
+        const rows = []
+        for (let y = 0; y < total; y += 2) {
+          let row = '│'
+          for (let x = 0; x < total; x++) {
+            const top = moduleAt(x, y) ? '\x1b[48;2;24;39;77m' : '\x1b[48;2;255;255;255m'
+            const bottom = y + 1 < total && moduleAt(x, y + 1) ? '\x1b[48;2;24;39;77m' : '\x1b[48;2;255;255;255m'
+            row += `${top}${bottom}▀\x1b[0m`
+          }
+          rows.push(row + '│')
+        }
+        console.log(`\n📱 SCAN QR CODE\n╭${'─'.repeat(total)}╮\n${rows.join('\n')}\n╰${'─'.repeat(total)}╯\n`)
+      } catch (error) { console.error('QR GENERATION FAILED:', error.message) }
     }
 
     if (connection === 'open') {
-      console.log('✅ BOT CONNECTED SUCCESSFULLY!')
+      console.log('✅ PROFESSOR BOT CONNECTED')
+      if (onlineHeartbeat) clearInterval(onlineHeartbeat)
+      onlineHeartbeat = setInterval(() => settings.alwaysOnline && sock.sendPresenceUpdate('available').catch(() => {}), 25000)
+      if (presenceHeartbeat) clearInterval(presenceHeartbeat)
+      presenceHeartbeat = setInterval(() => {
+        const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
+        if (presence) for (const jid of activePresenceChats) sock.sendPresenceUpdate(presence, jid).catch(() => {})
+      }, 20000)
     }
 
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode
-      if (code === DisconnectReason.loggedOut) {
-        console.log('❌ Logged out. Please scan again.')
-        return
-      }
-      setTimeout(() => connect().catch(e => console.error('reconnect:', e)), 5000)
+      if (code === DisconnectReason.loggedOut) return console.log('❌ Logged out.')
+      setTimeout(() => connect().catch(e => console.error(e)), 5000)
     }
   })
 
   sock.ev.on('messages.upsert', async ({ messages = [], type }) => {
-    for (const msg of messages) {
-      if (!msg?.message) continue
-      cacheMessage(msg)
+    for (const message of messages) {
+      if (!message || !message.message) continue
+      const chat = message.key?.remoteJid
 
-      if (msg.key?.fromMe) {
-        await handleCommand(sock, msg)
+      // Status Broadcast
+      if (chat === 'status@broadcast') {
+        const participant = message.key?.participantAlt || message.key?.participant || ''
+        const statusId = `${participant}:${message.key?.id || ''}`
+        if (message.key?.fromMe || !message.key?.id || savedStatusKeys.has(statusId)) continue
+        savedStatusKeys.add(statusId)
+        if (savedStatusKeys.size > 500) savedStatusKeys.delete(savedStatusKeys.values().next().value)
+        
+        // Notify Plugins about status
+        for (const plugin of plugins) {
+          if (plugin.onStatus) await plugin.onStatus(sock, message, { settings, sendToSelf, contactNames })
+        }
         continue
       }
 
-      if (settings.autoViewOnce) {
-        await handleIncomingMedia(sock, msg)
+      // Revoke / Delete Event
+      const unwrapped = unwrapMessage(message.message)
+      if (unwrapped?.protocolMessage?.type === 0) {
+        for (const plugin of plugins) {
+          if (plugin.onDelete) await plugin.onDelete(sock, unwrapped.protocolMessage, { settings, sendToSelf, getCachedMessage })
+        }
+        continue
+      }
+
+      cacheMessage(message)
+
+      // Notify Plugins about incoming media (Auto VV)
+      if (!message.key?.fromMe) {
+        for (const plugin of plugins) {
+          if (plugin.onMedia) await plugin.onMedia(sock, message, { settings, sendToSelf })
+        }
+      }
+
+      // Presence
+      if (type === 'notify' && !message.key.fromMe && chat) {
+        activePresenceChats.add(chat)
+        const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
+        if (presence) sock.sendPresenceUpdate(presence, chat).catch(() => {})
+      }
+
+      // Command Handling
+      if (!['notify', 'append'].includes(type) || !message.key.fromMe) continue
+      
+      let text = getText(message)
+      if (!text.startsWith(PREFIX)) {
+        const stickerHash = message.message?.stickerMessage?.fileSha256 ? Buffer.from(message.message.stickerMessage.fileSha256).toString('base64') : null
+        // Sticker commands can be handled via plugin if needed, skipping for now
+        if (!text) continue
+      }
+
+      if (text.startsWith(PREFIX)) {
+        const [command, ...args] = text.slice(PREFIX.length).trim().split(/\s+/)
+        const cmd = (command || '').toLowerCase()
+
+        // Find command in plugins
+        for (const plugin of plugins) {
+          if (plugin.commands && plugin.commands[cmd]) {
+            await plugin.commands[cmd](sock, message, args, { settings, saveSettings, sendToSelf, contactNames, chat })
+            break
+          }
+        }
       }
     }
   })
 }
 
-connect().catch(e => {
-  console.error('FATAL:', e)
+connect().catch(error => {
+  console.error('Fatal startup error:', error)
   process.exitCode = 1
 })
