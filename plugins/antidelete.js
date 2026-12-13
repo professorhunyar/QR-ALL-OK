@@ -54,11 +54,9 @@ export default {
       return
     }
 
-    // --- FIX: Sender ka number/naam nikalne ka sahi tarika ---
     let sender = key.participant || cachedMsg?.key?.participant || cachedMsg?.key?.remoteJid || key.remoteJid
-    
-    // Agar group hai aur participant LID (@lid) format mein hai, toh usko normal number (@s.whatsapp.net) banane ki koshish
     let senderNumber = sender.split('@')[0]
+
     if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
@@ -66,8 +64,8 @@ export default {
       } catch (e) {}
     }
 
-    // Naam dhoondo contacts se, nahi mila toh number dikhao
-    const senderName = utils.contactNames.get(sender) || senderNumber
+    // Check lagaya hai taaki contactNames na ho toh crash na ho
+    const senderName = (utils.contactNames && utils.contactNames.get(sender)) || senderNumber
     const label = `🗑️ *Deleted Message*\nFrom: @${senderNumber} (${senderName})`
 
     try {
