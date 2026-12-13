@@ -1,39 +1,55 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys'
-import { unwrapMessage } from '../index.js'
+import { downloadContentFromMessage } from '@whiskeysockets/bail'
+import { unwrapMessage, sendToSelf } from '../index.js'
+
+function findViewOnceMedia(node, insideVV = false, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 10) return null
+  if (node.viewOnceMessage?.message) return findViewOnceMedia(node.viewOnceMessage.message, true, depth + 1)
+  if (node.viewOnceMessageV2?.message) return findViewOnceMedia(node.viewOnceMessageV2.message, true, depth + 1)
+  
+  for (const t of ['imageMessage', 'videoMessage', 'audioMessage']) {
+    if (node[t] && (insideVV || node[t].viewOnce)) return { type: t, media: node[t] }
+  }
+  return null
+}
 
 export default {
-  onDelete: async (sock, protocolMsg, utils) => {
-    if (!utils.settings.antiDelete) return
-    const key = protocolMsg.key
-    if (!key?.id || !key.remoteJid) return
-    if (utils.settings.antiDeleteMode === 'p' && key.remoteJid.endsWith('@g.us')) return
-    if (utils.settings.antiDeleteMode === 'g' && !key.remoteJid.endsWith('@g.us')) return
-
-    const cached = utils.getCachedMessage(key)
-    if (!cached?.message) return console.log('❌ Anti-Delete: Not in cache')
-    
-    const body = unwrapMessage(cached.message)
-    const type = Object.keys(body)[0]
-    const media = body[type]
-    const sender = key.participant || cached.key?.participant || key.remoteJid
-    const label = `🗑️ Deleted msg from @${sender.split('@')[0]}`
-
+  onMedia: async (sock, msg, utils) => {
+    if (!utils.settings.autoViewOnce) return
+    const found = findViewOnceMedia(msg.message)
+    if (!found) return
     try {
-      if (['conversation', 'extendedTextMessage'].includes(type)) {
-        await utils.sendToSelf(sock, { text: `${label}\n\n${body.conversation || body.extendedTextMessage?.text || ''}`, mentions: [sender] })
-      } else {
-        const stream = await downloadContentFromMessage(media, type.replace('Message', '').toLowerCase())
+      const stream = await downloadContentFromMessage(found.media, found.type.replace('Message', '').toLowerCase())
+      const chunks = []
+      for await (const c of stream) chunks.push(c)
+      const buffer = Buffer.concat(chunks)
+      const sender = msg.key?.participant?.split('@')[0] || msg.key?.remoteJid?.split('@')[0]
+      
+      if (found.type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption: `🔐 Auto VV from ${sender}` })
+      else if (found.type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption: `🔐 Auto VV from ${sender}` })
+      else if (found.type === 'audioMessage') await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
+      
+      console.log('✅ Auto VV Sent')
+    } catch (e) { console.log('❌ Auto VV Failed:', e.message) }
+  },
+  commands: {
+    vv: async (sock, msg, args, utils) => {
+      const quoted = unwrapMessage(msg.message).extendedTextMessage?.contextInfo?.quotedMessage || msg.message?.extendedTextMessage?.contextInfo?.quotedMessage
+      if (!quoted) return sock.sendMessage(utils.chat, { text: 'View Once par reply karke .vv bhejein.' })
+      
+      const found = findViewOnceMedia(quoted)
+      if (!found) return sock.sendMessage(utils.chat, { text: '❌ View Once media nahi mila.' })
+      
+      try {
+        const stream = await downloadContentFromMessage(found.media, found.type.replace('Message', '').toLowerCase())
         const chunks = []
         for await (const c of stream) chunks.push(c)
         const buffer = Buffer.concat(chunks)
-        const caption = `${label}${media.caption ? `\n\n${media.caption}` : ''}`
-        
-        if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption, mentions: [sender] })
-        else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption, mentions: [sender] })
-        else if (type === 'audioMessage') await utils.sendToSelf(sock, { audio: buffer, mimetype: 'audio/mpeg', ptt: !!media.ptt })
-        else if (type === 'stickerMessage') await utils.sendToSelf(sock, { sticker: buffer })
-      }
-      console.log('✅ Anti-Delete Sent to Self')
-    } catch (e) { console.error('Anti-Delete Error:', e.message) }
+        if (found.type === 'imageMessage') await sock.sendMessage(utils.chat, { image: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
+        else if (found.type === 'videoMessage') await sock.sendMessage(utils.chat, { video: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
+        else if (found.type === 'audioMessage') await sock.sendMessage(utils.chat, { audio: buffer, ptt: !!found.media.ptt }, { quoted: msg })
+      } catch (e) { await sock.sendMessage(utils.chat, { text: `❌ Failed: ${e.message}` }) }
+    },
+    vvon: async (sock, msg, args, utils) => { utils.settings.autoViewOnce = true; utils.saveSettings(); await sock.sendMessage(utils.chat, {text: 'Auto VV ON'}) },
+    vvoff: async (sock, msg, args, utils) => { utils.settings.autoViewOnce = false; utils.saveSettings(); await sock.sendMessage(utils.chat, {text: 'Auto VV OFF'}) }
   }
 }
