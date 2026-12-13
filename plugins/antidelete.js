@@ -55,18 +55,27 @@ export default {
     }
 
     let sender = key.participant || cachedMsg?.key?.participant || cachedMsg?.key?.remoteJid || key.remoteJid
-    let senderNumber = sender.split('@')[0]
-
+    
+    // Agar LID (@lid) hai toh asli number nikalne ki koshish
     if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
-        if (pnJid) senderNumber = pnJid.split('@')[0]
+        if (pnJid) sender = pnJid
       } catch (e) {}
     }
 
-    // Check lagaya hai taaki contactNames na ho toh crash na ho
-    const senderName = (utils.contactNames && utils.contactNames.get(sender)) || senderNumber
-    const label = `🗑️ *Deleted Message*\nFrom: @${senderNumber} (${senderName})`
+    // Number se ':0' ya ':12' (device id) hatana
+    let senderNumber = sender.split('@')[0].split(':')[0]
+    
+    // Contact list se naam dhoondhna
+    let senderName = senderNumber
+    if (utils.contactNames && typeof utils.contactNames.get === 'function') {
+      const savedName = utils.contactNames.get(sender) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
+      if (savedName) senderName = savedName
+    }
+    
+    // Label format: "Isne bheji: Naam"
+    const label = `🗑️ *Deleted Message*\nIsne bheji: ${senderName} (@${senderNumber})`
 
     try {
       if (cachedData) {
