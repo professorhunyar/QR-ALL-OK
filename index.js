@@ -79,9 +79,18 @@ export function getSelfJid(sock) {
 
 export async function sendToSelf(sock, content, quotedMessage = null) {
   const jid = getSelfJid(sock)
-  if (jid) await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
+  if (jid) {
+    // Thumbnail fix: Agar image ya video hai, toh WhatsApp ko force karo thumbnail banane ke liye
+    if (content.image && !content.jpegThumbnail) {
+      content.jpegThumbnail = Buffer.from([]) 
+    }
+    if (content.video && !content.jpegThumbnail) {
+      content.jpegThumbnail = Buffer.from([])
+    }
+    
+    await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
+  }
 }
-
 // ==========================================
 // PLUGIN LOADER
 // ==========================================
