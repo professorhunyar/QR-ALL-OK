@@ -1,23 +1,20 @@
-import { downloadContentFromMessage, downloadMediaMessage, getContentType } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
-// Status ko double save hone se rokne ke liye
 const processedStatus = new Set()
 
 export default {
   onStatus: async (sock, msg, utils) => {
-    // Basic checks
     if (!msg.message || msg.key?.fromMe || !msg.key?.id) return
 
     const participant = msg.key?.participantAlt || msg.key?.participant || ''
     const statusId = `${participant}:${msg.key.id}`
 
-    // Double message rokne ka fix
     if (processedStatus.has(statusId)) return
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
-    // 1. LIKE STATUS
+    // 1. LIKE
     if (utils.settings.autoStatusView && utils.settings.autoStatusLike) {
       try {
         await sock.sendMessage('status@broadcast', {
@@ -29,7 +26,7 @@ export default {
       }
     }
 
-    // 2. MARK AS SEEN
+    // 2. SEEN
     if (utils.settings.autoStatusView) {
       try {
         await sock.readMessages([msg.key])
@@ -39,7 +36,7 @@ export default {
       }
     }
 
-    // 3. SAVE STATUS TO SELF (Tumhare purane solid logic ke sath)
+    // 3. SAVE
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
@@ -48,7 +45,6 @@ export default {
         let senderJid = msg.key?.participantAlt || msg.key?.participant || ''
         let senderNumber = ''
 
-        // LID se Normal Number nikalne ka sahi tarika
         if (senderJid.endsWith('@s.whatsapp.net')) {
           senderNumber = senderJid.split('@')[0].split(':')[0]
         } else if (senderJid.endsWith('@lid')) {
@@ -64,7 +60,6 @@ export default {
 
         const phoneJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : ''
         
-        // Contact Names se asli naam nikalna
         let senderName = 'Unknown Contact'
         if (utils.contactNames && typeof utils.contactNames.get === 'function') {
            senderName = utils.contactNames.get(senderJid) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || msg.pushName || 'Unknown Contact'
@@ -76,19 +71,13 @@ export default {
           ? `📲 Status from ${senderName} (+${senderNumber})`
           : `📲 Status from ${senderName} (Number unavailable)`
 
-        // --- THUMBNAIL FIX ---
-        const opts = {
-          caption,
-          jpegThumbnail: Buffer.from([]) // Isse download button ki jagah photo dikhegi
-        }
-
         if (type === 'imageMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, ...opts })
+          await utils.sendToSelf(sock, { image: buffer, caption }) // <-- Yahan se jpegThumbnail hata diya
           console.log('✅ Status Image Saved')
         } else if (type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, ...opts })
+          await utils.sendToSelf(sock, { video: buffer, caption }) // <-- Yahan se bhi hata diya
           console.log('✅ Status Video Saved')
         } else if (type === 'extendedTextMessage' || type === 'conversation') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
