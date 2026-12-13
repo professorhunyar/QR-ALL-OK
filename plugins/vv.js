@@ -1,7 +1,7 @@
 import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
-const processedVV = new Set() // <-- DOUBLE VV ROKNE KE LIYE
+const processedVV = new Set() 
 
 function getViewOnceMedia(node) {
   if (!node || typeof node !== 'object') return null
@@ -29,12 +29,10 @@ export default {
   onMedia: async (sock, msg, utils) => {
     if (!utils.settings.autoViewOnce) return
     
-    // <-- CHECK LAGAYA HAI YAHAN -->
     if (!msg.key?.id) return
     if (processedVV.has(msg.key.id)) return
     processedVV.add(msg.key.id)
     if (processedVV.size > 100) processedVV.delete(processedVV.values().next().value)
-    // --------------------------
 
     const found = getViewOnceMedia(msg.message)
     if (!found) return 
@@ -68,10 +66,16 @@ export default {
 
       const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
       
+      // Thumbnail fix: jpegThumbnail bhejne se foran photo dikhegi, download ka wait nahi karna padega
+      const options = {
+        caption: label,
+        jpegThumbnail: Buffer.from([]) 
+      }
+
       if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, { image: buffer, caption: label })
+        await utils.sendToSelf(sock, { image: buffer, ...options })
       } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, { video: buffer, caption: label })
+        await utils.sendToSelf(sock, { video: buffer, ...options })
       } else if (found.type === 'audioMessage') {
         await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
         await utils.sendToSelf(sock, { text: label })
@@ -96,10 +100,12 @@ export default {
         const dummyMsg = { key: msg.key, message: quoted }
         const buffer = await downloadMediaMessage(dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
         
+        const opts = { caption: '*FROM PROFESSOR 🚩*', jpegThumbnail: Buffer.from([]) }
+
         if (found.type === 'imageMessage') {
-          await sock.sendMessage(utils.chat, { image: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
+          await sock.sendMessage(utils.chat, { image: buffer, ...opts }, { quoted: msg })
         } else if (found.type === 'videoMessage') {
-          await sock.sendMessage(utils.chat, { video: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
+          await sock.sendMessage(utils.chat, { video: buffer, ...opts }, { quoted: msg })
         } else if (found.type === 'audioMessage') {
           await sock.sendMessage(utils.chat, { audio: buffer, ptt: !!found.media.ptt }, { quoted: msg })
         }
