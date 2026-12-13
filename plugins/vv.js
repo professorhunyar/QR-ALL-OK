@@ -1,4 +1,4 @@
-import { downloadMediaMessage, downloadContentFromMessage } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 function getViewOnceMedia(node) {
@@ -31,7 +31,6 @@ export default {
     if (!found) return 
     
     try {
-      // StableBail ka 'downloadMediaMessage' bypass use karta hai
       const buffer = await downloadMediaMessage(
         msg,
         'buffer',
@@ -41,14 +40,33 @@ export default {
       
       if (!buffer || !buffer.length) throw new Error("Empty buffer")
       
-      const sender = msg.key?.participant?.split('@')[0] || msg.key?.remoteJid?.split('@')[0]
+      let sender = msg.key?.participant || msg.key?.remoteJid || ''
+      
+      // LID fix
+      if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
+        try {
+          const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
+          if (pnJid) sender = pnJid
+        } catch (e) {}
+      }
+
+      let senderNumber = sender.split('@')[0].split(':')[0]
+      let senderName = senderNumber
+      
+      if (utils.contactNames && typeof utils.contactNames.get === 'function') {
+        const savedName = utils.contactNames.get(sender) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
+        if (savedName) senderName = savedName
+      }
+
+      const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
       
       if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, { image: buffer, caption: `🔐 Auto VV from ${sender}` })
+        await utils.sendToSelf(sock, { image: buffer, caption: label })
       } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, { video: buffer, caption: `🔐 Auto VV from ${sender}` })
+        await utils.sendToSelf(sock, { video: buffer, caption: label })
       } else if (found.type === 'audioMessage') {
         await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
+        await utils.sendToSelf(sock, { text: label })
       }
       console.log('✅ Auto VV Sent to Yourself')
     } catch (e) { 
@@ -67,7 +85,6 @@ export default {
       if (!found) return sock.sendMessage(utils.chat, { text: '❌ Ye View Once message nahi hai, ya media nahi mila.' })
       
       try {
-        // Quoted message ke liye dummy key banani padti hai
         const dummyMsg = { key: msg.key, message: quoted }
         const buffer = await downloadMediaMessage(dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
         
