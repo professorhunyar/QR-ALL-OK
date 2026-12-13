@@ -1,6 +1,8 @@
 import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
+const processedVV = new Set() // <-- DOUBLE VV ROKNE KE LIYE
+
 function getViewOnceMedia(node) {
   if (!node || typeof node !== 'object') return null
 
@@ -27,6 +29,13 @@ export default {
   onMedia: async (sock, msg, utils) => {
     if (!utils.settings.autoViewOnce) return
     
+    // <-- CHECK LAGAYA HAI YAHAN -->
+    if (!msg.key?.id) return
+    if (processedVV.has(msg.key.id)) return
+    processedVV.add(msg.key.id)
+    if (processedVV.size > 100) processedVV.delete(processedVV.values().next().value)
+    // --------------------------
+
     const found = getViewOnceMedia(msg.message)
     if (!found) return 
     
@@ -42,7 +51,6 @@ export default {
       
       let sender = msg.key?.participant || msg.key?.remoteJid || ''
       
-      // LID fix
       if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
         try {
           const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
