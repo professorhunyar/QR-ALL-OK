@@ -2,6 +2,7 @@ import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stable
 import { unwrapMessage } from '../index.js'
 
 const mediaCache = new Map()
+const processedDeletes = new Set() // <-- Double delete rokne ke liye
 
 export default {
   onMedia: async (sock, msg, utils) => {
@@ -30,7 +31,7 @@ export default {
           mediaCache.set(msg.key.id, { 
             type, buffer, mimetype: body[type].mimetype, ptt: body[type].ptt, fileName: body[type].fileName, caption: body[type].caption || ''
           })
-          if (mediaCache.size > 500) mediaCache.delete(mediaCache.keys().next().value)
+          if (mediaCache.size > 100) mediaCache.delete(mediaCache.keys().next().value) // Memory fix: 500 se 100 kar diya
         }
       } catch (e) {}
     }
@@ -41,6 +42,12 @@ export default {
     
     const key = protocolMsg.key
     if (!key?.id || !key.remoteJid) return
+
+    // <-- DOUBLE MESSAGE ROKNE KA FIX -->
+    if (processedDeletes.has(key.id)) return
+    processedDeletes.add(key.id)
+    if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
+    // -------------------------------------
 
     const isGroup = key.remoteJid.endsWith('@g.us')
     if (utils.settings.antiDeleteMode === 'p' && isGroup) return
@@ -56,7 +63,6 @@ export default {
 
     let sender = key.participant || cachedMsg?.key?.participant || cachedMsg?.key?.remoteJid || key.remoteJid
     
-    // Agar LID (@lid) hai toh asli number nikalne ki koshish
     if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
@@ -64,17 +70,14 @@ export default {
       } catch (e) {}
     }
 
-    // Number se ':0' ya ':12' (device id) hatana
     let senderNumber = sender.split('@')[0].split(':')[0]
-    
-    // Contact list se naam dhoondhna
     let senderName = senderNumber
+    
     if (utils.contactNames && typeof utils.contactNames.get === 'function') {
       const savedName = utils.contactNames.get(sender) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
       if (savedName) senderName = savedName
     }
     
-    // Label format: "Isne bheji: Naam"
     const label = `🗑️ *Deleted Message*\nIsne bheji: ${senderName} (@${senderNumber})`
 
     try {
