@@ -1,4 +1,5 @@
 import http from 'node:http'
+import qrcode from 'qrcode-terminal'
 import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
