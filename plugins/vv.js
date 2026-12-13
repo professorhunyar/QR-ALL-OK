@@ -1,7 +1,7 @@
 import { downloadMediaMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
-const processedVV = new Set() 
+const processedVV = new Set()
 
 function getViewOnceMedia(node) {
   if (!node || typeof node !== 'object') return null
@@ -66,16 +66,16 @@ export default {
 
       const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
       
-      // Thumbnail fix: jpegThumbnail bhejne se foran photo dikhegi, download ka wait nahi karna padega
-      const options = {
+      // THUMBNAIL FIX YAHAN HAI
+      const opts = {
         caption: label,
-        jpegThumbnail: Buffer.from([]) 
+        jpegThumbnail: Buffer.from([])
       }
 
       if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, { image: buffer, ...options })
+        await utils.sendToSelf(sock, { image: buffer, ...opts })
       } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, { video: buffer, ...options })
+        await utils.sendToSelf(sock, { video: buffer, ...opts })
       } else if (found.type === 'audioMessage') {
         await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
         await utils.sendToSelf(sock, { text: label })
@@ -100,7 +100,10 @@ export default {
         const dummyMsg = { key: msg.key, message: quoted }
         const buffer = await downloadMediaMessage(dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
         
-        const opts = { caption: '*FROM PROFESSOR 🚩*', jpegThumbnail: Buffer.from([]) }
+        const opts = {
+          caption: '*FROM PROFESSOR 🚩*',
+          jpegThumbnail: Buffer.from([])
+        }
 
         if (found.type === 'imageMessage') {
           await sock.sendMessage(utils.chat, { image: buffer, ...opts }, { quoted: msg })
