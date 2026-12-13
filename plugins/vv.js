@@ -1,11 +1,9 @@
-import { downloadContentFromMessage } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage, downloadContentFromMessage } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
-// Ye function check karega ki message ke andar View Once ka lifafa (wrapper) hai ya nahi
 function getViewOnceMedia(node) {
   if (!node || typeof node !== 'object') return null
 
-  // 1. Agar VV wrapper mila, toh andar ki media utha lo
   const wrappers = ['viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension']
   for (const wrapper of wrappers) {
     if (node[wrapper]?.message) {
@@ -16,39 +14,39 @@ function getViewOnceMedia(node) {
     }
   }
 
-  // 2. Agar koi wrapper nahi hai, par media ke andar `viewOnce: true` flag hai (kabhi kabhi aisa aata hai)
   const msg = unwrapMessage(node)
   for (const t of ['imageMessage', 'videoMessage', 'audioMessage']) {
     if (msg[t] && msg[t].viewOnce === true) {
       return { type: t, media: msg[t] }
     }
   }
-
-  // Agar normal image/video hai (viewOnce flag nahi hai), toh null return karo taaki normal msg skip ho jaye
   return null
 }
 
 export default {
-  // AUTO VV (Jo background me chalta hai)
   onMedia: async (sock, msg, utils) => {
     if (!utils.settings.autoViewOnce) return
     
-    // Sirf asli VV detect hogi ab
     const found = getViewOnceMedia(msg.message)
     if (!found) return 
     
     try {
-      const stream = await downloadContentFromMessage(found.media, found.type.replace('Message', '').toLowerCase())
-      const chunks = []
-      for await (const c of stream) chunks.push(c)
-      const buffer = Buffer.concat(chunks)
+      // StableBail ka 'downloadMediaMessage' bypass use karta hai
+      const buffer = await downloadMediaMessage(
+        msg,
+        'buffer',
+        {},
+        { reuploadRequest: sock.updateMediaMessage }
+      )
+      
+      if (!buffer || !buffer.length) throw new Error("Empty buffer")
       
       const sender = msg.key?.participant?.split('@')[0] || msg.key?.remoteJid?.split('@')[0]
       
       if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, { image: buffer, caption: `🔐 Auto View Once from ${sender}` })
+        await utils.sendToSelf(sock, { image: buffer, caption: `🔐 Auto VV from ${sender}` })
       } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, { video: buffer, caption: `🔐 Auto View Once from ${sender}` })
+        await utils.sendToSelf(sock, { video: buffer, caption: `🔐 Auto VV from ${sender}` })
       } else if (found.type === 'audioMessage') {
         await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
       }
@@ -58,7 +56,6 @@ export default {
     }
   },
 
-  // MANUAL COMMAND (.vv)
   commands: {
     vv: async (sock, msg, args, utils) => {
       const body = unwrapMessage(msg.message)
@@ -70,10 +67,9 @@ export default {
       if (!found) return sock.sendMessage(utils.chat, { text: '❌ Ye View Once message nahi hai, ya media nahi mila.' })
       
       try {
-        const stream = await downloadContentFromMessage(found.media, found.type.replace('Message', '').toLowerCase())
-        const chunks = []
-        for await (const c of stream) chunks.push(c)
-        const buffer = Buffer.concat(chunks)
+        // Quoted message ke liye dummy key banani padti hai
+        const dummyMsg = { key: msg.key, message: quoted }
+        const buffer = await downloadMediaMessage(dummyMsg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
         
         if (found.type === 'imageMessage') {
           await sock.sendMessage(utils.chat, { image: buffer, caption: '*FROM PROFESSOR 🚩*' }, { quoted: msg })
