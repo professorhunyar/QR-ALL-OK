@@ -180,7 +180,7 @@ async function connect() {
       const unwrapped = unwrapMessage(message.message)
       if (unwrapped?.protocolMessage?.type === 0) {
         for (const plugin of plugins) {
-          if (plugin.onDelete) await plugin.onDelete(sock, unwrapped.protocolMessage, { settings, sendToSelf, getCachedMessage })
+         if (plugin.onDelete) await plugin.onDelete(sock, unwrapped.protocolMessage, { settings, sendToSelf, getCachedMessage, contactNames })
         }
         continue
       }
