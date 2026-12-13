@@ -1,4 +1,6 @@
-import makeWASocket, {
+import http from 'node:http'
+import QRCode from 'qrcode'
+  import makeWASocket, {
   DisconnectReason,
   useMultiFileAuthState,
   downloadContentFromMessage,
@@ -133,23 +135,42 @@ async function connect() {
   sock.ev.on('contacts.update', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr && !state.creds.registered) {
-      try {
-        const qrCode = QRCode.create(qr, { errorCorrectionLevel: 'M' })
-        const size = qrCode.modules.size, quiet = 4, total = size + quiet * 2
-        const moduleAt = (x, y) => x >= quiet && y >= quiet && x < quiet + size && y < quiet + size && qrCode.modules.data[(y - quiet) * size + (x - quiet)] === 1
-        const rows = []
-        for (let y = 0; y < total; y += 2) {
-          let row = '│'
-          for (let x = 0; x < total; x++) {
-            const top = moduleAt(x, y) ? '\x1b[48;2;24;39;77m' : '\x1b[48;2;255;255;255m'
-            const bottom = y + 1 < total && moduleAt(x, y + 1) ? '\x1b[48;2;24;39;77m' : '\x1b[48;2;255;255;255m'
-            row += `${top}${bottom}▀\x1b[0m`
-          }
-          rows.push(row + '│')
-        }
-        console.log(`\n📱 SCAN QR CODE\n╭${'─'.repeat(total)}╮\n${rows.join('\n')}\n╰${'─'.repeat(total)}╯\n`)
-      } catch (error) { console.error('QR GENERATION FAILED:', error.message) }
+        if (qr && !state.creds.registered) {
+      // --- BROWSER KE LIYE SAFAI SE QR CODE ---
+      const server = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/html' })
+        res.end(`
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <title>WhatsApp Bot QR</title>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          </head>
+          <body style="display:flex; flex-direction:column; justify-content:center; align-items:center; height:100vh; background:#111; color:white; font-family:sans-serif; margin:0;">
+            <h2>Scan QR Code</h2>
+            <div id="qr" style="background:white; padding:15px; border-radius:10px;"></div>
+            <p style="color:#aaa; font-size:14px;">WhatsApp → Linked Devices → Link a Device</p>
+            <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+            <script>
+              new QRCode(document.getElementById("qr"), {
+                text: "${qr}",
+                width: 256,
+                height: 256
+              });
+            </script>
+          </body>
+          </html>
+        `)
+      })
+      
+      server.listen(3000, () => {
+        console.log('\n======================================')
+        console.log('📱 QR CODE READY!')
+        console.log('Browser mein is link ko kholo (ya IP:3000):')
+        console.log('👉 http://localhost:3000')
+        console.log('======================================\n')
+      })
+      // --- END ---
     }
 
     if (connection === 'open') {
