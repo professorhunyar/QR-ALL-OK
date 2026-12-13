@@ -123,7 +123,7 @@ async function connect() {
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
     // WHATSAPP BUSINESS KE LIYE SAHI IDENTITY
-    browser: Browsers.ubuntu('Chrome'), 
+        browser: Browsers.androidPhone('Chrome'), 
     getMessage: async (key) => messageCache.get(key?.id) || undefined
   })
 
