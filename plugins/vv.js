@@ -64,15 +64,15 @@ export default {
         if (savedName) senderName = savedName
       }
 
-      const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
+      // Caption mein @number nahi, sirf naam (mention khud lag jayega)
+      const label = `🔐 *View Once*\nIsne bheji: ${senderName}`
 
-      // Yahan 4th parameter mein 'sender' pass kiya hai (mention ke liye)
       if (found.type === 'imageMessage') {
         await utils.sendToSelf(sock, { image: buffer, caption: label }, null, sender)
       } else if (found.type === 'videoMessage') {
         await utils.sendToSelf(sock, { video: buffer, caption: label }, null, sender)
       } else if (found.type === 'audioMessage') {
-        await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
+        await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt }, null, sender)
         await utils.sendToSelf(sock, { text: label }, null, sender)
       }
       console.log('✅ Auto VV Sent to Yourself')
