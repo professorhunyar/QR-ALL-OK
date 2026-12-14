@@ -14,7 +14,6 @@ export default {
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
-    // 1. LIKE & SEEN
     if (utils.settings.autoStatusView) {
       if (utils.settings.autoStatusLike) {
         try {
@@ -28,7 +27,6 @@ export default {
       } catch (err) {}
     }
 
-    // 2. SAVE STATUS
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
@@ -55,24 +53,22 @@ export default {
 
         const caption = `📲 Status from ${senderName}`
 
-        // Status key cache (delete recovery ke liye)
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // Dummy message banani padegi taaki downloadMediaMessage na crash kare
+        // === ASLI FIX: dummyMsg hardcoded ===
         const dummyMsg = {
           key: {
-            ...msg.key,
-            fromMe: false,
-            remoteJid: 'status@broadcast'
+            id: msg.key.id,
+            remoteJid: 'status@broadcast',
+            participant: participant,
+            fromMe: false
           },
           message: msg.message
         }
 
         if (type === 'imageMessage' || type === 'videoMessage') {
           let buffer = null
-
-          // Pehle downloadMediaMessage try karo
           try {
             buffer = await downloadMediaMessage(
               dummyMsg,
@@ -81,10 +77,9 @@ export default {
               { reuploadRequest: sock.updateMediaMessage }
             )
           } catch (e) {
-            console.log('⚠️ downloadMediaMessage failed, trying fallback:', e.message)
+            console.log('⚠️ downloadMediaMessage failed:', e.message)
           }
 
-          // Agar fail hua toh downloadContentFromMessage try karo
           if (!buffer || !buffer.length) {
             try {
               const mediaType = type === 'imageMessage' ? 'image' : 'video'
@@ -93,7 +88,7 @@ export default {
               for await (const chunk of stream) chunks.push(chunk)
               buffer = Buffer.concat(chunks)
             } catch (e) {
-              console.log('❌ Both download methods failed:', e.message)
+              console.log('❌ Fallback failed:', e.message)
             }
           }
 
