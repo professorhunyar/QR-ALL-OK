@@ -86,14 +86,15 @@ export function getSelfJid(sock) {
 export async function sendToSelf(sock, content, quotedMessage = null) {
   const jid = getSelfJid(sock)
   if (jid) {
-    // Thumbnail fix: Agar image ya video hai, toh WhatsApp ko force karo thumbnail banane ke liye
-    if (content.image && !content.jpegThumbnail) content.jpegThumbnail = Buffer.from([]) 
-    if (content.video && !content.jpegThumbnail) content.jpegThumbnail = Buffer.from([])
+    // Ek chhota sa 1x1 white pixel base64 (asli image data)
+    const defaultThumb = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64')
+    
+    if (content.image && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
+    if (content.video && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
     
     await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
   }
 }
-
 // ==========================================
 // PLUGIN LOADER
 // ==========================================
