@@ -11,6 +11,7 @@ _All systems are active & running smoothly._
 ✅ Auto View Once (VV)
 ✅ Anti-Delete (All Chats)
 ✅ Always Online
+✅ Status Saver & Auto-Delete Status Recover
 
 _No commands needed. Everything is permanently ON._
       `.trim()
