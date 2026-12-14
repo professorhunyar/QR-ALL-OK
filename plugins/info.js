@@ -6,7 +6,6 @@ export default {
       const body = msg.message || {}
       const context = body.extendedTextMessage?.contextInfo || body.imageMessage?.contextInfo || body.videoMessage?.contextInfo
 
-      // Number ya reply se JID nikalna
       if (context?.participant) {
         targetJid = context.participant
       } else if (args.length > 0) {
@@ -20,14 +19,10 @@ export default {
         return sock.sendMessage(utils.chat, { text: '❌ Kisi message par reply karke `.info` likhein ya `.info 92300...` likhein.' }, { quoted: msg })
       }
 
-      // Number nikalna
       let numberOnly = targetJid.split('@')[0].split(':')[0]
-      
-      // Contact name
-      let contactName = utils.contactNames.get(targetJid) || utils.contactNames.get(`${numberOnly}@s.whatsapp.net`) || 'Unknown'
-
-      // Agar number LID hai, toh normal number bhi nikal lete hain
       let normalJid = `${numberOnly}@s.whatsapp.net`
+      
+      // LID Handle karo
       if (targetJid.includes('@lid') && sock.signalRepository?.lidMapping) {
         try {
           const pnJid = await sock.signalRepository.lidMapping.getPNForLID(targetJid)
@@ -38,29 +33,41 @@ export default {
         } catch (e) {}
       }
 
-      // DP nikalne ki koshish (pehle normal, phir LID)
+      let contactName = utils.contactNames.get(targetJid) || utils.contactNames.get(normalJid) || 'Unknown'
+
+      // --- DP NIKALO ---
       let ppUrl = null
       try {
         ppUrl = await sock.profilePictureUrl(normalJid, 'image')
       } catch (e) {
-        try {
-          ppUrl = await sock.profilePictureUrl(targetJid, 'image')
-        } catch (err) {}
+        try { ppUrl = await sock.profilePictureUrl(targetJid, 'image') } catch (err) {}
       }
 
-      // Bio (Status text) nikalne ki koshish
-      let statusText = 'No Bio / Hidden'
+      // --- BIO NIKALO ---
+      let statusText = 'No Bio'
+      let statusSetAt = null
+      
       try {
+        // Check karo pehle normal JID se
         const statusData = await sock.fetchStatus(normalJid)
-        if (statusData && statusData.status) statusText = statusData.status
-        if (statusData && statusData.setAt) {
-          statusText += `\n_(Updated: ${new Date(statusData.setAt).toLocaleDateString()})_`
+        if (statusData && statusData.status) {
+          statusText = statusData.status
+          statusSetAt = statusData.setAt
         }
       } catch (e) {
         try {
+          // Agar fail ho toh LID se try karo
           const statusData = await sock.fetchStatus(targetJid)
-          if (statusData && statusData.status) statusText = statusData.status
+          if (statusData && statusData.status) {
+            statusText = statusData.status
+            statusSetAt = statusData.setAt
+          }
         } catch (err) {}
+      }
+
+      // Agar status mila hai toh date bhi dikhao
+      if (statusSetAt) {
+        statusText += `\n_(Updated: ${new Date(statusSetAt).toLocaleDateString()})_`
       }
 
       let caption = `👤 *USER INFO*\n\n`
