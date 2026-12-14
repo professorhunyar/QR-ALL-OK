@@ -37,7 +37,7 @@ export default {
       try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
-    // 2. SAVE
+    // 2. SAVE WITH MENTION
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
@@ -49,11 +49,26 @@ export default {
           senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
+        // Ye line number ke saath mention laga degi
         const caption = senderNumber 
-          ? `📲 Status from ${senderName} (+${senderNumber})` 
+          ? `📲 Status from ${senderName} (@${senderNumber})` 
           : `📲 Status from ${senderName}`
 
-        // Quoted object hata diya — ab kabhi fromMe error nahi aayega
+        // Status key cache delete recovery ke liye
+        if (!global.statusKeyCache) global.statusKeyCache = new Map()
+        global.statusKeyCache.set(msg.key.id, msg.key)
+
+        // Quoted object (fix: fromMe explicitly false)
+        const quotedObj = {
+          key: {
+            id: msg.key.id,
+            remoteJid: 'status@broadcast',
+            participant: participant,
+            fromMe: false
+          },
+          message: msg.message
+        }
+
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           const stream = await downloadContentFromMessage(body[type], mediaType)
@@ -62,15 +77,15 @@ export default {
           const buffer = Buffer.concat(chunks)
 
           if (type === 'imageMessage') {
-            await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
+            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: quotedObj }, participant)
           } else {
-            await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
+            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: quotedObj }, participant)
           }
           console.log(`✅ Status Saved from ${senderNumber}`)
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           if (text) {
-            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant)
+            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, { quoted: quotedObj }, participant)
             console.log(`✅ Status Text Saved from ${senderNumber}`)
           }
         }
