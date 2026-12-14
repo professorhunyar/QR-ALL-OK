@@ -58,17 +58,7 @@ export default {
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // Quoted object jisme key.fromMe explicitly false hai
-        const quotedObj = {
-          key: {
-            id: msg.key.id,
-            remoteJid: 'status@broadcast',
-            participant: participant,
-            fromMe: false
-          },
-          message: msg.message
-        }
-
+        // Quoted hata diya — sirf senderJid (mention) pass kar rahe hain
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           const stream = await downloadContentFromMessage(body[type], mediaType)
@@ -77,15 +67,15 @@ export default {
           const buffer = Buffer.concat(chunks)
 
           if (type === 'imageMessage') {
-            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: quotedObj }, participant)
+            await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
           } else {
-            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: quotedObj }, participant)
+            await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
           }
           console.log('✅ Status Saved')
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           if (text) {
-            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, { quoted: quotedObj }, participant)
+            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant)
             console.log('✅ Status Text Saved')
           }
         }
