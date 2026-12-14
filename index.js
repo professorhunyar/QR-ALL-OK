@@ -83,18 +83,34 @@ export function getSelfJid(sock) {
   return raw ? `${raw.split(':')[0]}@s.whatsapp.net` : null
 }
 
-export async function sendToSelf(sock, content, quotedMessage = null) {
+// ==========================================
+// SEND TO SELF (Thumbnail + Mention Fix)
+// ==========================================
+export async function sendToSelf(sock, content, quotedMessage = null, senderJid = null) {
   const jid = getSelfJid(sock)
   if (jid) {
-    // Ek chhota sa 1x1 white pixel base64 (asli image data)
+    // 1. Thumbnail fix (taaki download button na aaye)
     const defaultThumb = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64')
     
     if (content.image && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
     if (content.video && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
+
+    // 2. Mention (tag) fix - Agar senderJid mila hai toh context set karo
+    if (senderJid) {
+      content.mentions = [senderJid]
+      if (!content.contextInfo) {
+        content.contextInfo = {
+          participant: senderJid,
+          mentionedJid: [senderJid]
+        }
+      }
+    }
     
+    // 3. Message send karo
     await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
   }
 }
+
 // ==========================================
 // PLUGIN LOADER
 // ==========================================
