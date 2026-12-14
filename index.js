@@ -161,7 +161,7 @@ async function connect() {
     logger,
     printQRInTerminal: false,
     markOnlineOnConnect: false,
-    syncFullHistory: false,
+    syncFullHistory: true, // <-- Bio ke liye TRUE kiya
     generateHighQualityLinkPreview: false,
     browser: getBrowser(state.creds.registered),
     getMessage: async (key) => {
@@ -172,8 +172,30 @@ async function connect() {
   })
 
   sock.ev.on('creds.update', saveCreds)
-  sock.ev.on('contacts.upsert', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
-  sock.ev.on('contacts.update', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
+  
+  // Contacts aur Bio sync karne ke liye
+  sock.ev.on('contacts.upsert', contacts => {
+    contacts.forEach(c => {
+      if (c.id && c.name) contactNames.set(c.id, c.name)
+      if (c.id && c.status) contactNames.set(`status_${c.id}`, c.status)
+    })
+  })
+  sock.ev.on('contacts.update', contacts => {
+    contacts.forEach(c => {
+      if (c.id && c.name) contactNames.set(c.id, c.name)
+      if (c.id && c.status) contactNames.set(`status_${c.id}`, c.status)
+    })
+  })
+  
+  // Messaging History se Bio nikalne ke liye
+  sock.ev.on('messaging-history.set', ({ contacts }) => {
+    if (contacts) {
+      contacts.forEach(c => {
+        if (c.id && c.name) contactNames.set(c.id, c.name)
+        if (c.id && c.status) contactNames.set(`status_${c.id}`, c.status)
+      })
+    }
+  })
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && !state.creds.registered) {
