@@ -143,6 +143,18 @@ async function connect() {
   const getBrowser = (registered) =>
     registered ? Browsers.androidPhone('Chrome') : Browsers.macOS('Safari')
 
+  const store = {
+    bind: (ev) => {
+      ev.on('messages.upsert', ({ messages }) => {
+        for (const msg of messages) {
+          if (msg.key?.id && msg.message) {
+            messageCache.set(`${msg.key.remoteJid}:${msg.key.id}`, msg)
+          }
+        }
+      })
+    }
+  }
+
   const sock = makeWASocket({
     auth: state,
     version,
@@ -153,13 +165,9 @@ async function connect() {
     generateHighQualityLinkPreview: false,
     browser: getBrowser(state.creds.registered),
     getMessage: async (key) => {
-      // 1. Pehle apne local cache mein dhoondo
-      const cached = messageCache.get(key?.id) || [...messageCache.values()].find(c => c?.key?.id === key?.id)
+      const cached = messageCache.get(`${key.remoteJid}:${key.id}`) || [...messageCache.values()].find(c => c?.key?.id === key?.id)
       if (cached?.message) return cached.message
-      
-      // 2. Agar local cache mein nahi mila, toh WhatsApp se retry request trigger karo
-      console.log('⚠️ Missing key, requesting retry from WhatsApp...')
-      return { conversation: 'Retrying to fetch message...' } 
+      return null
     }
   })
 
