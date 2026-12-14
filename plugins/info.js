@@ -6,6 +6,7 @@ export default {
       const body = msg.message || {}
       const context = body.extendedTextMessage?.contextInfo || body.imageMessage?.contextInfo || body.videoMessage?.contextInfo
 
+      // 1. Number ya reply se JID nikalna
       if (context?.participant) {
         targetJid = context.participant
       } else if (args.length > 0) {
@@ -22,7 +23,7 @@ export default {
       let numberOnly = targetJid.split('@')[0].split(':')[0]
       let normalJid = `${numberOnly}@s.whatsapp.net`
       
-      // LID Handle karo
+      // 2. LID (@lid) ko Normal Number mein badalna
       if (targetJid.includes('@lid') && sock.signalRepository?.lidMapping) {
         try {
           const pnJid = await sock.signalRepository.lidMapping.getPNForLID(targetJid)
@@ -33,48 +34,58 @@ export default {
         } catch (e) {}
       }
 
+      // 3. Contact Name Nikalna (LID aur Normal dono se check)
       let contactName = utils.contactNames.get(targetJid) || utils.contactNames.get(normalJid) || 'Unknown'
 
-      // --- DP NIKALO ---
+      // 4. Profile Picture (DP) Nikalna
       let ppUrl = null
       try {
         ppUrl = await sock.profilePictureUrl(normalJid, 'image')
       } catch (e) {
-        try { ppUrl = await sock.profilePictureUrl(targetJid, 'image') } catch (err) {}
+        try { 
+          ppUrl = await sock.profilePictureUrl(targetJid, 'image') 
+        } catch (err) {}
       }
 
-      // --- BIO NIKALO ---
+      // 5. Bio (Status Text) Nikalna
       let statusText = 'No Bio'
       let statusSetAt = null
       
-      try {
-        // Check karo pehle normal JID se
-        const statusData = await sock.fetchStatus(normalJid)
-        if (statusData && statusData.status) {
-          statusText = statusData.status
-          statusSetAt = statusData.setAt
-        }
-      } catch (e) {
+      // Pehle bot ki memory (History Sync) se check karo
+      const cachedBio = utils.contactNames.get(`status_${normalJid}`) || utils.contactNames.get(`status_${targetJid}`)
+      
+      if (cachedBio) {
+        statusText = cachedBio
+      } else {
+        // Agar memory mein nahi hai toh live try karo
         try {
-          // Agar fail ho toh LID se try karo
-          const statusData = await sock.fetchStatus(targetJid)
+          const statusData = await sock.fetchStatus(normalJid)
           if (statusData && statusData.status) {
             statusText = statusData.status
             statusSetAt = statusData.setAt
           }
-        } catch (err) {}
+        } catch (e) {
+          try {
+            const statusData = await sock.fetchStatus(targetJid)
+            if (statusData && statusData.status) {
+              statusText = statusData.status
+              statusSetAt = statusData.setAt
+            }
+          } catch (err) {}
+        }
       }
 
-      // Agar status mila hai toh date bhi dikhao
-      if (statusSetAt) {
-        statusText += `\n_(Updated: ${new Date(statusSetAt).toLocaleDateString()})_`
-      }
-
+      // 6. Caption banani hai
       let caption = `👤 *USER INFO*\n\n`
       caption += `*Name:* ${contactName}\n`
       caption += `*Number:* +${numberOnly}\n`
       caption += `*Bio:* \n${statusText}`
+      
+      if (statusSetAt) {
+        caption += `\n_(Updated: ${new Date(statusSetAt).toLocaleDateString()})_`
+      }
 
+      // 7. Send Message (DP ke saath ya bina DP ke)
       if (ppUrl) {
         await sock.sendMessage(utils.chat, { 
           image: { url: ppUrl }, 
