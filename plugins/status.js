@@ -1,4 +1,4 @@
-import { downloadMediaMessage, downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
+import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 const processedStatus = new Set()
@@ -14,6 +14,7 @@ export default {
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
+    // 1. LIKE & SEEN
     if (utils.settings.autoStatusView) {
       if (utils.settings.autoStatusLike) {
         try {
@@ -27,6 +28,7 @@ export default {
       } catch (err) {}
     }
 
+    // 2. SAVE STATUS
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
@@ -56,60 +58,29 @@ export default {
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // === ASLI FIX: dummyMsg hardcoded ===
-        const dummyMsg = {
-          key: {
-            id: msg.key.id,
-            remoteJid: 'status@broadcast',
-            participant: participant,
-            fromMe: false
-          },
+        // Quoted object with fromMe explicitly set
+        const quotedObj = {
+          key: { ...msg.key, fromMe: false },
           message: msg.message
         }
 
         if (type === 'imageMessage' || type === 'videoMessage') {
-          let buffer = null
-          try {
-            buffer = await downloadMediaMessage(
-              dummyMsg,
-              'buffer',
-              {},
-              { reuploadRequest: sock.updateMediaMessage }
-            )
-          } catch (e) {
-            console.log('⚠️ downloadMediaMessage failed:', e.message)
-          }
+          const mediaType = type === 'imageMessage' ? 'image' : 'video'
+          const stream = await downloadContentFromMessage(body[type], mediaType)
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          const buffer = Buffer.concat(chunks)
 
-          if (!buffer || !buffer.length) {
-            try {
-              const mediaType = type === 'imageMessage' ? 'image' : 'video'
-              const stream = await downloadContentFromMessage(body[type], mediaType)
-              const chunks = []
-              for await (const chunk of stream) chunks.push(chunk)
-              buffer = Buffer.concat(chunks)
-            } catch (e) {
-              console.log('❌ Fallback failed:', e.message)
-            }
+          if (type === 'imageMessage') {
+            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: quotedObj }, participant)
+          } else {
+            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: quotedObj }, participant)
           }
-
-          if (buffer && buffer.length) {
-            const quotedObj = { key: msg.key, message: msg.message }
-            if (type === 'imageMessage') {
-              await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: quotedObj }, participant)
-            } else {
-              await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: quotedObj }, participant)
-            }
-            console.log('✅ Status Saved')
-          }
+          console.log('✅ Status Saved')
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           if (text) {
-            await utils.sendToSelf(
-              sock,
-              { text: `${caption}\n\n${text}` },
-              { quoted: { key: msg.key, message: msg.message } },
-              participant
-            )
+            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, { quoted: quotedObj }, participant)
             console.log('✅ Status Text Saved')
           }
         }
