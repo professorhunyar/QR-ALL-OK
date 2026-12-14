@@ -164,12 +164,19 @@ async function connect() {
     syncFullHistory: true, // <-- Bio ke liye TRUE kiya
     generateHighQualityLinkPreview: false,
     browser: getBrowser(state.creds.registered),
-    getMessage: async (key) => {
+       getMessage: async (key) => {
+      // Pehle local cache mein dhoondo
       const cached = messageCache.get(`${key.remoteJid}:${key.id}`) || [...messageCache.values()].find(c => c?.key?.id === key?.id)
       if (cached?.message) return cached.message
+      
+      // Agar status hai aur cache mein nahi mila, toh undefined return karo
+      // taaki WhatsApp se retry ho
+      if (key.remoteJid === 'status@broadcast') {
+        return undefined
+      }
+      
       return null
     }
-  })
 
   sock.ev.on('creds.update', saveCreds)
   
