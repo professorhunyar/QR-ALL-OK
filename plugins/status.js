@@ -7,7 +7,8 @@ export default {
   onStatus: async (sock, msg, utils) => {
     if (!msg.message || msg.key?.fromMe || !msg.key?.id) return
 
-    const participant = msg.key?.participantAlt || msg.key?.participant || ''
+    // Status lagane wale ka JID nikalna (LID ya Normal)
+    let participant = msg.key?.participantAlt || msg.key?.participant || ''
     const statusId = `${participant}:${msg.key.id}`
 
     if (processedStatus.has(statusId)) return
@@ -38,16 +39,17 @@ export default {
         const body = unwrapMessage(msg.message)
         const type = getContentType(body)
         
-        let senderJid = msg.key?.participantAlt || msg.key?.participant || ''
         let senderNumber = ''
 
-        if (senderJid.endsWith('@s.whatsapp.net')) {
-          senderNumber = senderJid.split('@')[0].split(':')[0]
-        } else if (senderJid.endsWith('@lid')) {
+        // LID ko normal number mein badalna
+        if (participant.endsWith('@s.whatsapp.net')) {
+          senderNumber = participant.split('@')[0].split(':')[0]
+        } else if (participant.endsWith('@lid')) {
           try {
-            const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(senderJid)
+            const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(participant)
             if (pnJid?.endsWith('@s.whatsapp.net')) {
               senderNumber = pnJid.split('@')[0].split(':')[0]
+              participant = pnJid // mention ke liye normal number use karenge
             }
           } catch (error) {}
         }
@@ -56,27 +58,25 @@ export default {
         
         let senderName = msg.pushName || senderNumber || 'Unknown Contact'
         if (utils.contactNames && typeof utils.contactNames.get === 'function') {
-           senderName = utils.contactNames.get(senderJid) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
+           senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
-        // Yahan humne "mentions" add kar diya hai
         const caption = senderNumber
           ? `📲 Status from ${senderName} (+${senderNumber})`
           : `📲 Status from ${senderName}`
           
-        const mentions = [senderJid] 
-
+        // Mention ke liye 'participant' pass kar rahe hain
         if (type === 'imageMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, caption, mentions })
+          await utils.sendToSelf(sock, { image: buffer, caption }, null, participant) 
           console.log('✅ Status Image Saved')
         } else if (type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, caption, mentions })
+          await utils.sendToSelf(sock, { video: buffer, caption }, null, participant) 
           console.log('✅ Status Video Saved')
         } else if (type === 'extendedTextMessage' || type === 'conversation') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}`, mentions })
+          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant) 
           console.log('✅ Status Text Saved')
         }
 
