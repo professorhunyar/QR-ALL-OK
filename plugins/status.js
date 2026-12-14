@@ -7,12 +7,34 @@ export default {
   onStatus: async (sock, msg, utils) => {
     if (!msg.message || msg.key?.fromMe || !msg.key?.id) return
 
-    let participant = msg.key?.participantAlt || msg.key?.participant || ''
+    // Participant ko saare possible jagah se dhoondo
+    let participant = msg.key?.participantAlt 
+      || msg.key?.participant 
+      || msg.participant 
+      || msg.key?.remoteJid 
+      || ''
+
+    // Agar participant 'status@broadcast' hai toh galat hai
+    if (participant === 'status@broadcast' || !participant) {
+      console.log('⚠️ Status participant missing:', JSON.stringify(msg.key))
+      return
+    }
+
     const statusId = `${participant}:${msg.key.id}`
 
     if (processedStatus.has(statusId)) return
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
+
+    // LID ko normal number mein badlo
+    if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
+      try {
+        const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
+        if (pnJid) participant = pnJid
+      } catch (error) {}
+    }
+
+    const senderNumber = participant.split('@')[0].split(':')[0]
 
     // 1. LIKE & SEEN
     if (utils.settings.autoStatusView) {
@@ -20,7 +42,7 @@ export default {
         try {
           await sock.sendMessage('status@broadcast', {
             react: { text: '🤍', key: msg.key }
-          }, { statusJidList: [participant] })
+          }, { statusJidList: [msg.key.participantAlt || msg.key.participant || participant] })
         } catch (err) {}
       }
       try {
@@ -34,31 +56,20 @@ export default {
         const body = unwrapMessage(msg.message)
         const type = getContentType(body)
 
-        let senderNumber = ''
-        if (participant.endsWith('@s.whatsapp.net')) {
-          senderNumber = participant.split('@')[0].split(':')[0]
-        } else if (participant.endsWith('@lid')) {
-          try {
-            const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(participant)
-            if (pnJid?.endsWith('@s.whatsapp.net')) {
-              senderNumber = pnJid.split('@')[0].split(':')[0]
-              participant = pnJid
-            }
-          } catch (error) {}
-        }
-
         const phoneJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : ''
         let senderName = msg.pushName || senderNumber || 'Unknown Contact'
         if (utils.contactNames && typeof utils.contactNames.get === 'function') {
           senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
-        const caption = `📲 Status from ${senderName}`
+        // Caption mein number explicitly dikhao
+        const caption = senderNumber 
+          ? `📲 Status from ${senderName} (+${senderNumber})` 
+          : `📲 Status from ${senderName}`
 
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // Quoted hata diya — sirf senderJid (mention) pass kar rahe hain
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           const stream = await downloadContentFromMessage(body[type], mediaType)
@@ -71,12 +82,12 @@ export default {
           } else {
             await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
           }
-          console.log('✅ Status Saved')
+          console.log(`✅ Status Saved from ${senderNumber}`)
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           if (text) {
             await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant)
-            console.log('✅ Status Text Saved')
+            console.log(`✅ Status Text Saved from ${senderNumber}`)
           }
         }
       } catch (error) {
