@@ -14,32 +14,21 @@ export default {
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
-    // 1. LIKE
+    // 1. LIKE & SEEN
     if (utils.settings.autoStatusView && utils.settings.autoStatusLike) {
-      try {
-        await sock.sendMessage('status@broadcast', {
-          react: { text: '🤍', key: msg.key }
-        }, { statusJidList: [participant] })
-        console.log('🤍 Status Liked')
-      } catch (err) {}
+      try { await sock.sendMessage('status@broadcast', { react: { text: '🤍', key: msg.key } }, { statusJidList: [participant] }) } catch (err) {}
     }
-
-    // 2. SEEN
     if (utils.settings.autoStatusView) {
-      try {
-        await sock.readMessages([msg.key])
-        console.log('👁️ Status Seen')
-      } catch (err) {}
+      try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
-    // 3. SAVE
+    // 2. SAVE STATUS
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
         const type = getContentType(body)
         
         let senderNumber = ''
-
         if (participant.endsWith('@s.whatsapp.net')) {
           senderNumber = participant.split('@')[0].split(':')[0]
         } else if (participant.endsWith('@lid')) {
@@ -47,33 +36,29 @@ export default {
             const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(participant)
             if (pnJid?.endsWith('@s.whatsapp.net')) {
               senderNumber = pnJid.split('@')[0].split(':')[0]
-              participant = pnJid
+              participant = pnJid 
             }
           } catch (error) {}
         }
 
         const phoneJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : ''
-        
         let senderName = msg.pushName || senderNumber || 'Unknown Contact'
         if (utils.contactNames && typeof utils.contactNames.get === 'function') {
            senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
-        // Mention ke liye @number caption mein nahi, mentions array mein jayega
         const caption = `📲 Status from ${senderName}`
+
+        // Yahan hum status key ko cache mein save kar rahe hain taaki delete hone par kaam aaye
+        if (!global.statusKeyCache) global.statusKeyCache = new Map()
+        global.statusKeyCache.set(msg.key.id, msg.key)
 
         if (type === 'imageMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
-          console.log('✅ Status Image Saved')
+          await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
         } else if (type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
-          console.log('✅ Status Video Saved')
-        } else if (type === 'extendedTextMessage' || type === 'conversation') {
-          const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant)
-          console.log('✅ Status Text Saved')
+          await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
         }
 
       } catch (error) {
