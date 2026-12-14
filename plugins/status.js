@@ -1,4 +1,4 @@
-import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 const processedStatus = new Set()
@@ -53,20 +53,34 @@ export default {
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // Download & Send using downloadContentFromMessage (more reliable)
-        if (type === 'imageMessage' || type === 'videoMessage') {
-          const stream = await downloadContentFromMessage(body[type], type === 'imageMessage' ? 'image' : 'video')
-          const chunks = []
-          for await (const chunk of stream) chunks.push(chunk)
-          const buffer = Buffer.concat(chunks)
-
-          if (type === 'imageMessage') {
-            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-          } else {
-            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-          }
-          console.log('✅ Status Saved')
+        // === ASLI FIX: downloadMediaMessage ko proper options ke saath call karo ===
+        if (type === 'imageMessage') {
+          const buffer = await downloadMediaMessage(
+            msg,
+            'buffer',
+            {},
+            { 
+              reuploadRequest: sock.updateMediaMessage,
+              cache: {}
+            }
+          )
+          await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          console.log('✅ Status Image Saved')
+        } 
+        else if (type === 'videoMessage') {
+          const buffer = await downloadMediaMessage(
+            msg,
+            'buffer',
+            {},
+            { 
+              reuploadRequest: sock.updateMediaMessage,
+              cache: {}
+            }
+          )
+          await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          console.log('✅ Status Video Saved')
         }
+
       } catch (error) {
         console.log('❌ Status Save Failed:', error.message)
       }
