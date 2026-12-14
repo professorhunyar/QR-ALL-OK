@@ -2,7 +2,7 @@ import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stable
 import { unwrapMessage } from '../index.js'
 
 const mediaCache = new Map()
-const processedDeletes = new Set() // <-- Double delete rokne ke liye
+const processedDeletes = new Set()
 
 export default {
   onMedia: async (sock, msg, utils) => {
@@ -31,7 +31,7 @@ export default {
           mediaCache.set(msg.key.id, { 
             type, buffer, mimetype: body[type].mimetype, ptt: body[type].ptt, fileName: body[type].fileName, caption: body[type].caption || ''
           })
-          if (mediaCache.size > 100) mediaCache.delete(mediaCache.keys().next().value) // Memory fix: 500 se 100 kar diya
+          if (mediaCache.size > 100) mediaCache.delete(mediaCache.keys().next().value)
         }
       } catch (e) {}
     }
@@ -43,11 +43,9 @@ export default {
     const key = protocolMsg.key
     if (!key?.id || !key.remoteJid) return
 
-    // <-- DOUBLE MESSAGE ROKNE KA FIX -->
     if (processedDeletes.has(key.id)) return
     processedDeletes.add(key.id)
     if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
-    // -------------------------------------
 
     const isGroup = key.remoteJid.endsWith('@g.us')
     if (utils.settings.antiDeleteMode === 'p' && isGroup) return
@@ -83,17 +81,17 @@ export default {
     try {
       if (cachedData) {
         if (cachedData.type === 'text') {
-          await utils.sendToSelf(sock, { text: `${label}\n\n${cachedData.text}`, mentions: [sender] })
+          await utils.sendToSelf(sock, { text: `${label}\n\n${cachedData.text}` }, null, sender)
         } else if (cachedData.type === 'imageMessage') {
-          await utils.sendToSelf(sock, { image: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}`, mentions: [sender] })
+          await utils.sendToSelf(sock, { image: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}` }, null, sender)
         } else if (cachedData.type === 'videoMessage') {
-          await utils.sendToSelf(sock, { video: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}`, mentions: [sender] })
+          await utils.sendToSelf(sock, { video: cachedData.buffer, caption: `${label}\n\n${cachedData.caption}` }, null, sender)
         } else if (cachedData.type === 'audioMessage') {
-          await utils.sendToSelf(sock, { audio: cachedData.buffer, mimetype: cachedData.mimetype || 'audio/mpeg', ptt: !!cachedData.ptt, mentions: [sender] })
+          await utils.sendToSelf(sock, { audio: cachedData.buffer, mimetype: cachedData.mimetype || 'audio/mpeg', ptt: !!cachedData.ptt }, null, sender)
         } else if (cachedData.type === 'stickerMessage') {
-          await utils.sendToSelf(sock, { sticker: cachedData.buffer, mentions: [sender] })
+          await utils.sendToSelf(sock, { sticker: cachedData.buffer }, null, sender)
         } else if (cachedData.type === 'documentMessage') {
-          await utils.sendToSelf(sock, { document: cachedData.buffer, mimetype: cachedData.mimetype, fileName: cachedData.fileName, caption: `${label}\n\n${cachedData.caption}`, mentions: [sender] })
+          await utils.sendToSelf(sock, { document: cachedData.buffer, mimetype: cachedData.mimetype, fileName: cachedData.fileName, caption: `${label}\n\n${cachedData.caption}` }, null, sender)
         }
       } 
       else if (cachedMsg?.message) {
@@ -102,7 +100,7 @@ export default {
         
         if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${label}\n\n${text}`, mentions: [sender] })
+          await utils.sendToSelf(sock, { text: `${label}\n\n${text}` }, null, sender)
         } else if (body[type]) {
           const stream = await downloadContentFromMessage(body[type], type.replace('Message', '').toLowerCase())
           const chunks = []
@@ -110,8 +108,8 @@ export default {
           const buffer = Buffer.concat(chunks)
           
           const caption = `${label}${body[type].caption ? `\n\n${body[type].caption}` : ''}`
-          if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption, mentions: [sender] })
-          else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption, mentions: [sender] })
+          if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption }, null, sender)
+          else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption }, null, sender)
           else if (type === 'audioMessage') await utils.sendToSelf(sock, { audio: buffer, mimetype: body[type].mimetype || 'audio/mpeg', ptt: !!body[type].ptt })
           else if (type === 'stickerMessage') await utils.sendToSelf(sock, { sticker: buffer })
         }
