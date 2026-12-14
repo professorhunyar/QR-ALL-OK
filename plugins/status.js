@@ -21,9 +21,7 @@ export default {
           react: { text: '🤍', key: msg.key }
         }, { statusJidList: [participant] })
         console.log('🤍 Status Liked')
-      } catch (err) {
-        console.log('❌ Status Like Failed:', err.message)
-      }
+      } catch (err) {}
     }
 
     // 2. SEEN
@@ -31,9 +29,7 @@ export default {
       try {
         await sock.readMessages([msg.key])
         console.log('👁️ Status Seen')
-      } catch (err) {
-        console.log('❌ Status Read Failed:', err.message)
-      }
+      } catch (err) {}
     }
 
     // 3. SAVE
@@ -53,35 +49,34 @@ export default {
             if (pnJid?.endsWith('@s.whatsapp.net')) {
               senderNumber = pnJid.split('@')[0].split(':')[0]
             }
-          } catch (error) {
-            console.log('LID LOOKUP FAILED:', error.message)
-          }
+          } catch (error) {}
         }
 
         const phoneJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : ''
         
-        let senderName = 'Unknown Contact'
+        let senderName = msg.pushName || senderNumber || 'Unknown Contact'
         if (utils.contactNames && typeof utils.contactNames.get === 'function') {
-           senderName = utils.contactNames.get(senderJid) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || msg.pushName || 'Unknown Contact'
-        } else {
-           senderName = msg.pushName || senderNumber || 'Unknown Contact'
+           senderName = utils.contactNames.get(senderJid) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
+        // Yahan humne "mentions" add kar diya hai
         const caption = senderNumber
           ? `📲 Status from ${senderName} (+${senderNumber})`
-          : `📲 Status from ${senderName} (Number unavailable)`
+          : `📲 Status from ${senderName}`
+          
+        const mentions = [senderJid] 
 
         if (type === 'imageMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, caption }) // <-- Yahan se jpegThumbnail hata diya
+          await utils.sendToSelf(sock, { image: buffer, caption, mentions })
           console.log('✅ Status Image Saved')
         } else if (type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, caption }) // <-- Yahan se bhi hata diya
+          await utils.sendToSelf(sock, { video: buffer, caption, mentions })
           console.log('✅ Status Video Saved')
         } else if (type === 'extendedTextMessage' || type === 'conversation') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` })
+          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}`, mentions })
           console.log('✅ Status Text Saved')
         }
 
