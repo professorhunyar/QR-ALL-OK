@@ -1,4 +1,4 @@
-import { downloadMediaMessage, getContentType } from '@qadeer-xtech/stablebail'
+import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 const processedStatus = new Set()
@@ -15,10 +15,10 @@ export default {
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
     // 1. LIKE & SEEN
-    if (utils.settings.autoStatusView && utils.settings.autoStatusLike) {
-      try { await sock.sendMessage('status@broadcast', { react: { text: '🤍', key: msg.key } }, { statusJidList: [participant] }) } catch (err) {}
-    }
     if (utils.settings.autoStatusView) {
+      if (utils.settings.autoStatusLike) {
+        try { await sock.sendMessage('status@broadcast', { react: { text: '🤍', key: msg.key } }, { statusJidList: [participant] }) } catch (err) {}
+      }
       try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
@@ -49,18 +49,24 @@ export default {
 
         const caption = `📲 Status from ${senderName}`
 
-        // Yahan hum status key ko cache mein save kar rahe hain taaki delete hone par kaam aaye
+        // Status Key Cache (delete recovery ke liye)
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        if (type === 'imageMessage') {
-          const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-        } else if (type === 'videoMessage') {
-          const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-        }
+        // Download & Send using downloadContentFromMessage (more reliable)
+        if (type === 'imageMessage' || type === 'videoMessage') {
+          const stream = await downloadContentFromMessage(body[type], type === 'imageMessage' ? 'image' : 'video')
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          const buffer = Buffer.concat(chunks)
 
+          if (type === 'imageMessage') {
+            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          } else {
+            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          }
+          console.log('✅ Status Saved')
+        }
       } catch (error) {
         console.log('❌ Status Save Failed:', error.message)
       }
