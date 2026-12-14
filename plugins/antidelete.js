@@ -47,7 +47,9 @@ export default {
     processedDeletes.add(key.id)
     if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
 
-    // STATUS DELETE CHECK
+    // ==========================================
+    // 1. STATUS DELETE RECOVERY
+    // ==========================================
     if (global.statusKeyCache && global.statusKeyCache.has(key.id)) {
       const deletedStatusKey = global.statusKeyCache.get(key.id)
       
@@ -72,7 +74,9 @@ export default {
       return
     }
 
-    // NORMAL DELETE RECOVERY
+    // ==========================================
+    // 2. NORMAL MESSAGE DELETE RECOVERY
+    // ==========================================
     const cachedData = mediaCache.get(key.id)
     const cachedMsg = utils.getCachedMessage(key)
     
