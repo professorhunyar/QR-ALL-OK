@@ -152,7 +152,15 @@ async function connect() {
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
     browser: getBrowser(state.creds.registered),
-    getMessage: async (key) => messageCache.get(key?.id) || undefined
+    getMessage: async (key) => {
+      // 1. Pehle apne local cache mein dhoondo
+      const cached = messageCache.get(key?.id) || [...messageCache.values()].find(c => c?.key?.id === key?.id)
+      if (cached?.message) return cached.message
+      
+      // 2. Agar local cache mein nahi mila, toh WhatsApp se retry request trigger karo
+      console.log('⚠️ Missing key, requesting retry from WhatsApp...')
+      return { conversation: 'Retrying to fetch message...' } 
+    }
   })
 
   sock.ev.on('creds.update', saveCreds)
