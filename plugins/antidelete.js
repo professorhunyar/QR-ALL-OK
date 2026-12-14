@@ -47,9 +47,7 @@ export default {
     processedDeletes.add(key.id)
     if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
 
-    // ==========================================
-    // 1. STATUS DELETE RECOVERY
-    // ==========================================
+    // STATUS DELETE CHECK
     if (global.statusKeyCache && global.statusKeyCache.has(key.id)) {
       const deletedStatusKey = global.statusKeyCache.get(key.id)
       
@@ -64,8 +62,7 @@ export default {
       const label = `🚨 *STATUS DELETED*\nIsne lagaya tha: ${senderName}`
       
       try {
-        // Status ko quote karke bhej rahe hain
-        await utils.sendToSelf(sock, { text: `${label}\n\n_Yeh status abhi delete kar diya gaya hai. Neeche quoted message par click karke dekhein._` }, { quoted: { key: deletedStatusKey, message: { conversation: 'Deleted Status' } } }, participant)
+        await utils.sendToSelf(sock, { text: `${label}\n\n_Yeh status abhi delete kar diya gaya hai._` }, null, participant)
         console.log('✅ Deleted Status Recovered')
       } catch (e) {
         console.log('❌ Status Delete Recovery Failed:', e.message)
@@ -75,9 +72,7 @@ export default {
       return
     }
 
-    // ==========================================
-    // 2. NORMAL MESSAGE DELETE RECOVERY
-    // ==========================================
+    // NORMAL DELETE RECOVERY
     const cachedData = mediaCache.get(key.id)
     const cachedMsg = utils.getCachedMessage(key)
     
