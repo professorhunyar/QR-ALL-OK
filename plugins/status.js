@@ -15,6 +15,7 @@ export default {
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
+    // LID fix
     if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
@@ -24,6 +25,7 @@ export default {
 
     const senderNumber = participant.split('@')[0].split(':')[0]
 
+    // 1. LIKE & SEEN
     if (utils.settings.autoStatusView) {
       if (utils.settings.autoStatusLike) {
         try {
@@ -35,7 +37,17 @@ export default {
       try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
+    // 2. SAVE STATUS (cache set pehle karo)
     if (utils.settings.saveViewedStatusToSelf) {
+      // Cache set karo pehle, taaki delete recovery kaam kare
+      if (!global.statusKeyCache) global.statusKeyCache = new Map()
+      global.statusKeyCache.set(msg.key.id, {
+        id: msg.key.id,
+        remoteJid: 'status@broadcast',
+        participant: msg.key.participant || participant,
+        fromMe: false
+      })
+
       try {
         const body = unwrapMessage(msg.message)
         const type = getContentType(body)
@@ -50,24 +62,19 @@ export default {
           ? `📲 Status from ${senderName} (@${senderNumber})` 
           : `📲 Status from ${senderName}`
 
-        if (!global.statusKeyCache) global.statusKeyCache = new Map()
-        global.statusKeyCache.set(msg.key.id, msg.key)
-
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           let buffer = null
 
-          // Pehle downloadContentFromMessage try karo (status ke liye reliable)
           try {
             const stream = await downloadContentFromMessage(body[type], mediaType)
             const chunks = []
             for await (const chunk of stream) chunks.push(chunk)
             buffer = Buffer.concat(chunks)
           } catch (e) {
-            console.log('⚠️ downloadContentFromMessage failed, trying fallback:', e.message)
+            console.log('⚠️ downloadContentFromMessage failed:', e.message)
           }
 
-          // Agar fail hua toh downloadMediaMessage try karo
           if (!buffer || !buffer.length) {
             try {
               const dummyMsg = {
@@ -86,7 +93,7 @@ export default {
                 { reuploadRequest: sock.updateMediaMessage }
               )
             } catch (e) {
-              console.log('❌ Both download methods failed:', e.message)
+              console.log('❌ downloadMediaMessage fallback failed:', e.message)
             }
           }
 
