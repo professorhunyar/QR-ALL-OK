@@ -21,7 +21,7 @@ const contactNames = new Map()
 fs.mkdirSync(DATA_DIR, { recursive: true })
 
 // ==========================================
-// FORCE ON SETTINGS (HAMESHA ON)
+// HARD LOCK SETTINGS (ALWAYS ON)
 // ==========================================
 export let settings = {
   autoStatusView: true,
@@ -40,7 +40,7 @@ try {
   }
 } catch (error) { console.error('Settings error:', error.message) }
 
-// Force ON hamesha
+// OVERRIDE EVERYTHING (Force ON)
 settings.autoStatusView = true
 settings.saveViewedStatusToSelf = true
 settings.autoStatusLike = true
@@ -93,12 +93,10 @@ export function getSelfJid(sock) {
 export async function sendToSelf(sock, content, quotedMessage = null, senderJid = null) {
   const jid = getSelfJid(sock)
   if (jid) {
-    // Thumbnail fix
     const defaultThumb = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64')
     if (content.image && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
     if (content.video && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
 
-    // Mention fix
     if (senderJid) {
       content.mentions = [senderJid]
       if (!content.contextInfo) {
@@ -177,7 +175,6 @@ async function connect() {
         }
       }
 
-      // Sirf Always Online (Typing/Recording hata diya)
       if (onlineHeartbeat) clearInterval(onlineHeartbeat)
       onlineHeartbeat = setInterval(() => {
         if (settings.alwaysOnline) sock.sendPresenceUpdate('available').catch(() => {})
