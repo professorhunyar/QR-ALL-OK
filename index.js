@@ -21,32 +21,39 @@ const contactNames = new Map()
 fs.mkdirSync(DATA_DIR, { recursive: true })
 
 // ==========================================
-// DEFAULT SETTINGS (SAB AUTO-ON)
+// FORCE ON SETTINGS (HAMESHA ON)
 // ==========================================
 export let settings = {
   autoStatusView: true,
   saveViewedStatusToSelf: true,
   autoStatusLike: true,
   antiDelete: true,
-  antiDeleteMode: 'p',
+  antiDeleteMode: 'all',
   alwaysOnline: true,
-  autoTyping: true,
-  autoRecording: true,
   autoViewOnce: true
 }
 
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
-    settings = { ...settings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }
+    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))
+    settings = { ...settings, ...saved }
   }
 } catch (error) { console.error('Settings error:', error.message) }
+
+// Force ON hamesha
+settings.autoStatusView = true
+settings.saveViewedStatusToSelf = true
+settings.autoStatusLike = true
+settings.antiDelete = true
+settings.antiDeleteMode = 'all'
+settings.alwaysOnline = true
+settings.autoViewOnce = true
 
 export const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2))
 saveSettings()
 
 const logger = pino({ level: process.env.LOG_LEVEL || 'silent' })
 let onlineHeartbeat = null
-let presenceHeartbeat = null
 
 // ==========================================
 // UTILITIES
@@ -83,30 +90,22 @@ export function getSelfJid(sock) {
   return raw ? `${raw.split(':')[0]}@s.whatsapp.net` : null
 }
 
-// ==========================================
-// SEND TO SELF (Thumbnail + Mention Fix)
-// ==========================================
 export async function sendToSelf(sock, content, quotedMessage = null, senderJid = null) {
   const jid = getSelfJid(sock)
   if (jid) {
-    // 1. Thumbnail fix (taaki download button na aaye)
+    // Thumbnail fix
     const defaultThumb = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64')
-    
     if (content.image && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
     if (content.video && !content.jpegThumbnail) content.jpegThumbnail = defaultThumb
 
-    // 2. Mention (tag) fix - Agar senderJid mila hai toh context set karo
+    // Mention fix
     if (senderJid) {
       content.mentions = [senderJid]
       if (!content.contextInfo) {
-        content.contextInfo = {
-          participant: senderJid,
-          mentionedJid: [senderJid]
-        }
+        content.contextInfo = { participant: senderJid, mentionedJid: [senderJid] }
       }
     }
     
-    // 3. Message send karo
     await sock.sendMessage(jid, content, quotedMessage ? { quoted: quotedMessage } : {})
   }
 }
@@ -143,7 +142,6 @@ async function connect() {
   const { version, isLatest } = await fetchLatestBaileysVersion()
   console.log('🌐 WhatsApp Web version:', version.join('.'), '| Latest:', isLatest)
 
-  // DYNAMIC IDENTITY (Pairing ke liye Mac, Connect hone ke baad Android)
   const getBrowser = (registered) =>
     registered ? Browsers.androidPhone('Chrome') : Browsers.macOS('Safari')
 
@@ -173,21 +171,19 @@ async function connect() {
     if (connection === 'open') {
       console.log('✅ PROFESSOR BOT CONNECTED')
       
-      // --- WELCOME MENU PLUGIN TRIGGER ---
       for (const plugin of plugins) {
         if (plugin.onConnect) {
           await plugin.onConnect(sock, { settings, sendToSelf, contactNames }).catch(e => console.log('Menu error:', e.message))
         }
       }
 
+      // Sirf Always Online (Typing/Recording hata diya)
       if (onlineHeartbeat) clearInterval(onlineHeartbeat)
-      onlineHeartbeat = setInterval(() => settings.alwaysOnline && sock.sendPresenceUpdate('available').catch(() => {}), 25000)
+      onlineHeartbeat = setInterval(() => {
+        if (settings.alwaysOnline) sock.sendPresenceUpdate('available').catch(() => {})
+      }, 25000)
       
-      if (presenceHeartbeat) clearInterval(presenceHeartbeat)
-      presenceHeartbeat = setInterval(() => {
-        const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
-        if (presence) for (const jid of activePresenceChats) sock.sendPresenceUpdate(presence, jid).catch(() => {})
-      }, 20000)
+      if (settings.alwaysOnline) sock.sendPresenceUpdate('available').catch(() => {})
     }
 
     if (connection === 'close') {
@@ -232,13 +228,6 @@ async function connect() {
         for (const plugin of plugins) {
           if (plugin.onMedia) await plugin.onMedia(sock, message, { settings, sendToSelf, contactNames })
         }
-      }
-
-      // PRESENCE
-      if (type === 'notify' && !message.key.fromMe && chat) {
-        activePresenceChats.add(chat)
-        const presence = settings.autoTyping ? 'composing' : settings.autoRecording ? 'recording' : null
-        if (presence) sock.sendPresenceUpdate(presence, chat).catch(() => {})
       }
 
       // COMMANDS (Sirf apne bheje messages par)
