@@ -1,4 +1,4 @@
-import { downloadMediaMessage, getContentType } from '@qadeer-xtech/stablebail'
+import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 const processedStatus = new Set()
@@ -49,38 +49,29 @@ export default {
 
         const caption = `📲 Status from ${senderName}`
 
-        // Status Key Cache (delete recovery ke liye)
+        // Status key cache (delete recovery ke liye)
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // === ASLI FIX: downloadMediaMessage ko proper options ke saath call karo ===
-        if (type === 'imageMessage') {
-          const buffer = await downloadMediaMessage(
-            msg,
-            'buffer',
-            {},
-            { 
-              reuploadRequest: sock.updateMediaMessage,
-              cache: {}
-            }
-          )
-          await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-          console.log('✅ Status Image Saved')
-        } 
-        else if (type === 'videoMessage') {
-          const buffer = await downloadMediaMessage(
-            msg,
-            'buffer',
-            {},
-            { 
-              reuploadRequest: sock.updateMediaMessage,
-              cache: {}
-            }
-          )
-          await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-          console.log('✅ Status Video Saved')
-        }
+        // downloadContentFromMessage use karo (msg.key par depend nahi karta)
+        if (type === 'imageMessage' || type === 'videoMessage') {
+          const mediaType = type === 'imageMessage' ? 'image' : 'video'
+          const stream = await downloadContentFromMessage(body[type], mediaType)
+          const chunks = []
+          for await (const chunk of stream) chunks.push(chunk)
+          const buffer = Buffer.concat(chunks)
 
+          if (type === 'imageMessage') {
+            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          } else {
+            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          }
+          console.log('✅ Status Saved')
+        } else if (type === 'conversation' || type === 'extendedTextMessage') {
+          const text = body.conversation || body.extendedTextMessage?.text || ''
+          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, { quoted: { key: msg.key, message: msg.message } }, participant)
+          console.log('✅ Status Text Saved')
+        }
       } catch (error) {
         console.log('❌ Status Save Failed:', error.message)
       }
