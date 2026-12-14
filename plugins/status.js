@@ -1,4 +1,4 @@
-import { downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
+import { downloadMediaMessage, downloadContentFromMessage, getContentType } from '@qadeer-xtech/stablebail'
 import { unwrapMessage } from '../index.js'
 
 const processedStatus = new Set()
@@ -17,9 +17,15 @@ export default {
     // 1. LIKE & SEEN
     if (utils.settings.autoStatusView) {
       if (utils.settings.autoStatusLike) {
-        try { await sock.sendMessage('status@broadcast', { react: { text: '🤍', key: msg.key } }, { statusJidList: [participant] }) } catch (err) {}
+        try {
+          await sock.sendMessage('status@broadcast', {
+            react: { text: '🤍', key: msg.key }
+          }, { statusJidList: [participant] })
+        } catch (err) {}
       }
-      try { await sock.readMessages([msg.key]) } catch (err) {}
+      try {
+        await sock.readMessages([msg.key])
+      } catch (err) {}
     }
 
     // 2. SAVE STATUS
@@ -27,7 +33,7 @@ export default {
       try {
         const body = unwrapMessage(msg.message)
         const type = getContentType(body)
-        
+
         let senderNumber = ''
         if (participant.endsWith('@s.whatsapp.net')) {
           senderNumber = participant.split('@')[0].split(':')[0]
@@ -36,7 +42,7 @@ export default {
             const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(participant)
             if (pnJid?.endsWith('@s.whatsapp.net')) {
               senderNumber = pnJid.split('@')[0].split(':')[0]
-              participant = pnJid 
+              participant = pnJid
             }
           } catch (error) {}
         }
@@ -44,7 +50,7 @@ export default {
         const phoneJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : ''
         let senderName = msg.pushName || senderNumber || 'Unknown Contact'
         if (utils.contactNames && typeof utils.contactNames.get === 'function') {
-           senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
+          senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
         const caption = `📲 Status from ${senderName}`
@@ -53,24 +59,64 @@ export default {
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // downloadContentFromMessage use karo (msg.key par depend nahi karta)
-        if (type === 'imageMessage' || type === 'videoMessage') {
-          const mediaType = type === 'imageMessage' ? 'image' : 'video'
-          const stream = await downloadContentFromMessage(body[type], mediaType)
-          const chunks = []
-          for await (const chunk of stream) chunks.push(chunk)
-          const buffer = Buffer.concat(chunks)
+        // Dummy message banani padegi taaki downloadMediaMessage na crash kare
+        const dummyMsg = {
+          key: {
+            ...msg.key,
+            fromMe: false,
+            remoteJid: 'status@broadcast'
+          },
+          message: msg.message
+        }
 
-          if (type === 'imageMessage') {
-            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
-          } else {
-            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: { key: msg.key, message: msg.message } }, participant)
+        if (type === 'imageMessage' || type === 'videoMessage') {
+          let buffer = null
+
+          // Pehle downloadMediaMessage try karo
+          try {
+            buffer = await downloadMediaMessage(
+              dummyMsg,
+              'buffer',
+              {},
+              { reuploadRequest: sock.updateMediaMessage }
+            )
+          } catch (e) {
+            console.log('⚠️ downloadMediaMessage failed, trying fallback:', e.message)
           }
-          console.log('✅ Status Saved')
+
+          // Agar fail hua toh downloadContentFromMessage try karo
+          if (!buffer || !buffer.length) {
+            try {
+              const mediaType = type === 'imageMessage' ? 'image' : 'video'
+              const stream = await downloadContentFromMessage(body[type], mediaType)
+              const chunks = []
+              for await (const chunk of stream) chunks.push(chunk)
+              buffer = Buffer.concat(chunks)
+            } catch (e) {
+              console.log('❌ Both download methods failed:', e.message)
+            }
+          }
+
+          if (buffer && buffer.length) {
+            const quotedObj = { key: msg.key, message: msg.message }
+            if (type === 'imageMessage') {
+              await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: quotedObj }, participant)
+            } else {
+              await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: quotedObj }, participant)
+            }
+            console.log('✅ Status Saved')
+          }
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, { quoted: { key: msg.key, message: msg.message } }, participant)
-          console.log('✅ Status Text Saved')
+          if (text) {
+            await utils.sendToSelf(
+              sock,
+              { text: `${caption}\n\n${text}` },
+              { quoted: { key: msg.key, message: msg.message } },
+              participant
+            )
+            console.log('✅ Status Text Saved')
+          }
         }
       } catch (error) {
         console.log('❌ Status Save Failed:', error.message)
