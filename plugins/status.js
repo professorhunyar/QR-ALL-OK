@@ -7,7 +7,6 @@ export default {
   onStatus: async (sock, msg, utils) => {
     if (!msg.message || msg.key?.fromMe || !msg.key?.id) return
 
-    // Status lagane wale ka JID nikalna (LID ya Normal)
     let participant = msg.key?.participantAlt || msg.key?.participant || ''
     const statusId = `${participant}:${msg.key.id}`
 
@@ -41,7 +40,6 @@ export default {
         
         let senderNumber = ''
 
-        // LID ko normal number mein badalna
         if (participant.endsWith('@s.whatsapp.net')) {
           senderNumber = participant.split('@')[0].split(':')[0]
         } else if (participant.endsWith('@lid')) {
@@ -49,7 +47,7 @@ export default {
             const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(participant)
             if (pnJid?.endsWith('@s.whatsapp.net')) {
               senderNumber = pnJid.split('@')[0].split(':')[0]
-              participant = pnJid // mention ke liye normal number use karenge
+              participant = pnJid // Normal JID for mention
             }
           } catch (error) {}
         }
@@ -64,19 +62,18 @@ export default {
         const caption = senderNumber
           ? `📲 Status from ${senderName} (+${senderNumber})`
           : `📲 Status from ${senderName}`
-          
-        // Mention ke liye 'participant' pass kar rahe hain
+
         if (type === 'imageMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, caption }, null, participant) 
+          await utils.sendToSelf(sock, { image: buffer, caption }, null, participant) // <-- participant pass kiya
           console.log('✅ Status Image Saved')
         } else if (type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, caption }, null, participant) 
+          await utils.sendToSelf(sock, { video: buffer, caption }, null, participant) // <-- participant pass kiya
           console.log('✅ Status Video Saved')
         } else if (type === 'extendedTextMessage' || type === 'conversation') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant) 
+          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant) // <-- participant pass kiya
           console.log('✅ Status Text Saved')
         }
 
@@ -86,22 +83,5 @@ export default {
     }
   },
   
-  commands: {
-    status: async (sock, msg, args, utils) => {
-      const val = args[0]?.toLowerCase()
-      if (val === 'on') {
-        utils.settings.autoStatusView = true
-        utils.settings.saveViewedStatusToSelf = true
-        utils.settings.autoStatusLike = true
-      } else if (val === 'off') {
-        utils.settings.autoStatusView = false
-        utils.settings.saveViewedStatusToSelf = false
-        utils.settings.autoStatusLike = false
-      } else {
-        return sock.sendMessage(utils.chat, { text: `Use .status on/off` })
-      }
-      utils.saveSettings()
-      await sock.sendMessage(utils.chat, { text: `✅ Status Settings Updated` }, { quoted: msg })
-    }
-  }
+  commands: {} // Commands hata diye taaki koi status ko off na kar sake
 }
