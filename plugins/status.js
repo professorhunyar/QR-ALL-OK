@@ -37,7 +37,7 @@ export default {
       try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
-    // 2. SAVE STATUS (cache set pehle karo)
+    // 2. SAVE STATUS (cache set pehle, try ke bahar)
     if (utils.settings.saveViewedStatusToSelf) {
       // Cache set karo pehle, taaki delete recovery kaam kare
       if (!global.statusKeyCache) global.statusKeyCache = new Map()
@@ -66,6 +66,7 @@ export default {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           let buffer = null
 
+          // Pehle downloadContentFromMessage try karo
           try {
             const stream = await downloadContentFromMessage(body[type], mediaType)
             const chunks = []
@@ -75,6 +76,7 @@ export default {
             console.log('⚠️ downloadContentFromMessage failed:', e.message)
           }
 
+          // Agar fail hua toh downloadMediaMessage try karo
           if (!buffer || !buffer.length) {
             try {
               const dummyMsg = {
