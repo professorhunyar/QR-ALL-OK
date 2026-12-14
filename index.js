@@ -40,7 +40,6 @@ try {
   }
 } catch (error) { console.error('Settings error:', error.message) }
 
-// OVERRIDE EVERYTHING (Force ON)
 settings.autoStatusView = true
 settings.saveViewedStatusToSelf = true
 settings.autoStatusLike = true
@@ -143,66 +142,25 @@ async function connect() {
   const getBrowser = (registered) =>
     registered ? Browsers.androidPhone('Chrome') : Browsers.macOS('Safari')
 
-  const store = {
-    bind: (ev) => {
-      ev.on('messages.upsert', ({ messages }) => {
-        for (const msg of messages) {
-          if (msg.key?.id && msg.message) {
-            messageCache.set(`${msg.key.remoteJid}:${msg.key.id}`, msg)
-          }
-        }
-      })
-    }
-  }
-
   const sock = makeWASocket({
     auth: state,
     version,
     logger,
     printQRInTerminal: false,
     markOnlineOnConnect: false,
-    syncFullHistory: true, // <-- Bio ke liye TRUE kiya
+    syncFullHistory: false,
     generateHighQualityLinkPreview: false,
     browser: getBrowser(state.creds.registered),
-       getMessage: async (key) => {
-      // Pehle local cache mein dhoondo
+    getMessage: async (key) => {
       const cached = messageCache.get(`${key.remoteJid}:${key.id}`) || [...messageCache.values()].find(c => c?.key?.id === key?.id)
       if (cached?.message) return cached.message
-      
-      // Agar status hai aur cache mein nahi mila, toh undefined return karo
-      // taaki WhatsApp se retry ho
-      if (key.remoteJid === 'status@broadcast') {
-        return undefined
-      }
-      
-      return null
+      return undefined
     }
+  })
 
   sock.ev.on('creds.update', saveCreds)
-  
-  // Contacts aur Bio sync karne ke liye
-  sock.ev.on('contacts.upsert', contacts => {
-    contacts.forEach(c => {
-      if (c.id && c.name) contactNames.set(c.id, c.name)
-      if (c.id && c.status) contactNames.set(`status_${c.id}`, c.status)
-    })
-  })
-  sock.ev.on('contacts.update', contacts => {
-    contacts.forEach(c => {
-      if (c.id && c.name) contactNames.set(c.id, c.name)
-      if (c.id && c.status) contactNames.set(`status_${c.id}`, c.status)
-    })
-  })
-  
-  // Messaging History se Bio nikalne ke liye
-  sock.ev.on('messaging-history.set', ({ contacts }) => {
-    if (contacts) {
-      contacts.forEach(c => {
-        if (c.id && c.name) contactNames.set(c.id, c.name)
-        if (c.id && c.status) contactNames.set(`status_${c.id}`, c.status)
-      })
-    }
-  })
+  sock.ev.on('contacts.upsert', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
+  sock.ev.on('contacts.update', contacts => contacts.forEach(c => c.name && contactNames.set(c.id, c.name)))
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr && !state.creds.registered) {
@@ -272,7 +230,7 @@ async function connect() {
         }
       }
 
-      // COMMANDS (Sirf apne bheje messages par)
+      // COMMANDS
       if (!['notify', 'append'].includes(type) || !message.key.fromMe) continue
       
       let text = getText(message)
