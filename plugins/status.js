@@ -47,7 +47,7 @@ export default {
             const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(participant)
             if (pnJid?.endsWith('@s.whatsapp.net')) {
               senderNumber = pnJid.split('@')[0].split(':')[0]
-              participant = pnJid // Normal JID for mention
+              participant = pnJid
             }
           } catch (error) {}
         }
@@ -59,21 +59,20 @@ export default {
            senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
-        const caption = senderNumber
-          ? `📲 Status from ${senderName} (+${senderNumber})`
-          : `📲 Status from ${senderName}`
+        // Mention ke liye @number caption mein nahi, mentions array mein jayega
+        const caption = `📲 Status from ${senderName}`
 
         if (type === 'imageMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { image: buffer, caption }, null, participant) // <-- participant pass kiya
+          await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
           console.log('✅ Status Image Saved')
         } else if (type === 'videoMessage') {
           const buffer = await downloadMediaMessage(msg, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
-          await utils.sendToSelf(sock, { video: buffer, caption }, null, participant) // <-- participant pass kiya
+          await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
           console.log('✅ Status Video Saved')
         } else if (type === 'extendedTextMessage' || type === 'conversation') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
-          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant) // <-- participant pass kiya
+          await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant)
           console.log('✅ Status Text Saved')
         }
 
@@ -81,7 +80,5 @@ export default {
         console.log('❌ Status Save Failed:', error.message)
       }
     }
-  },
-  
-  commands: {} // Commands hata diye taaki koi status ko off na kar sake
+  }
 }
