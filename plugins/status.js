@@ -7,22 +7,15 @@ export default {
   onStatus: async (sock, msg, utils) => {
     if (!msg.message || msg.key?.fromMe || !msg.key?.id) return
 
-    let participant = msg.key?.participantAlt 
-      || msg.key?.participant 
-      || msg.participant 
-      || msg.key?.remoteJid 
-      || ''
-
-    if (participant === 'status@broadcast' || !participant) {
-      console.log('⚠️ Status participant missing:', JSON.stringify(msg.key))
-      return
-    }
+    let participant = msg.key?.participantAlt || msg.key?.participant || ''
+    if (!participant || participant === 'status@broadcast') return
 
     const statusId = `${participant}:${msg.key.id}`
     if (processedStatus.has(statusId)) return
     processedStatus.add(statusId)
     if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
 
+    // LID fix
     if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
@@ -41,12 +34,10 @@ export default {
           }, { statusJidList: [msg.key.participantAlt || msg.key.participant || participant] })
         } catch (err) {}
       }
-      try {
-        await sock.readMessages([msg.key])
-      } catch (err) {}
+      try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
-    // 2. SAVE STATUS
+    // 2. SAVE
     if (utils.settings.saveViewedStatusToSelf) {
       try {
         const body = unwrapMessage(msg.message)
@@ -62,22 +53,7 @@ export default {
           ? `📲 Status from ${senderName} (+${senderNumber})` 
           : `📲 Status from ${senderName}`
 
-        if (!global.statusKeyCache) global.statusKeyCache = new Map()
-        global.statusKeyCache.set(msg.key.id, msg.key)
-
-        // Original msg ko quoted ke roop mein bhejo (poora structure)
-        // Jab user click karega, toh status khulega
-        const quotedOriginal = {
-          key: {
-            id: msg.key.id,
-            remoteJid: 'status@broadcast',
-            participant: msg.key.participant || participant,
-            fromMe: false
-          },
-          message: msg.message,
-          messageTimestamp: msg.messageTimestamp
-        }
-
+        // Quoted object hata diya — ab kabhi fromMe error nahi aayega
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           const stream = await downloadContentFromMessage(body[type], mediaType)
@@ -86,15 +62,15 @@ export default {
           const buffer = Buffer.concat(chunks)
 
           if (type === 'imageMessage') {
-            await utils.sendToSelf(sock, { image: buffer, caption }, { quoted: quotedOriginal }, participant)
+            await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
           } else {
-            await utils.sendToSelf(sock, { video: buffer, caption }, { quoted: quotedOriginal }, participant)
+            await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
           }
           console.log(`✅ Status Saved from ${senderNumber}`)
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           if (text) {
-            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, { quoted: quotedOriginal }, participant)
+            await utils.sendToSelf(sock, { text: `${caption}\n\n${text}` }, null, participant)
             console.log(`✅ Status Text Saved from ${senderNumber}`)
           }
         }
