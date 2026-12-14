@@ -47,9 +47,8 @@ export default {
     processedDeletes.add(key.id)
     if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
 
-    const isGroup = key.remoteJid.endsWith('@g.us')
-    if (utils.settings.antiDeleteMode === 'p' && isGroup) return
-    if (utils.settings.antiDeleteMode === 'g' && !isGroup) return
+    // Mode check (isGroup) wali lines yahan se hata di hain
+    // Ab ye har jagah (Group/Saved/Unsaved) kaam karega
 
     const cachedData = mediaCache.get(key.id)
     const cachedMsg = utils.getCachedMessage(key)
