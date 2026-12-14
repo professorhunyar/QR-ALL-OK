@@ -66,14 +66,14 @@ export default {
 
       const label = `🔐 *View Once*\nIsne bheji: ${senderName} (@${senderNumber})`
 
-      // Sirf caption bhejenge, index.js khud thumbnail handle karega
+      // Yahan 4th parameter mein 'sender' pass kiya hai (mention ke liye)
       if (found.type === 'imageMessage') {
-        await utils.sendToSelf(sock, { image: buffer, caption: label })
+        await utils.sendToSelf(sock, { image: buffer, caption: label }, null, sender)
       } else if (found.type === 'videoMessage') {
-        await utils.sendToSelf(sock, { video: buffer, caption: label })
+        await utils.sendToSelf(sock, { video: buffer, caption: label }, null, sender)
       } else if (found.type === 'audioMessage') {
         await utils.sendToSelf(sock, { audio: buffer, ptt: !!found.media.ptt })
-        await utils.sendToSelf(sock, { text: label })
+        await utils.sendToSelf(sock, { text: label }, null, sender)
       }
       console.log('✅ Auto VV Sent to Yourself')
     } catch (e) { 
