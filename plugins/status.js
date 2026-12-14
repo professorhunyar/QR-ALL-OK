@@ -58,9 +58,14 @@ export default {
         if (!global.statusKeyCache) global.statusKeyCache = new Map()
         global.statusKeyCache.set(msg.key.id, msg.key)
 
-        // Quoted object with fromMe explicitly set
+        // Quoted object jisme key.fromMe explicitly false hai
         const quotedObj = {
-          key: { ...msg.key, fromMe: false },
+          key: {
+            id: msg.key.id,
+            remoteJid: 'status@broadcast',
+            participant: participant,
+            fromMe: false
+          },
           message: msg.message
         }
 
