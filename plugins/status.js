@@ -1,115 +1,160 @@
+import {
+  downloadContentFromMessage,
+  getContentType
+} from '@qadeer-xtech/stablebail'
 
-async function sendStatusToSelf(
-  sock,
-  msg,
-  utils,
-  participant,
-  senderName,
-  senderNumber
-) {
-  try {
-    const selfJid = sock.user.id.replace(/:\d+/, '');
+import { unwrapMessage } from '../index.js'
 
-    const body = unwrapMessage(msg.message);
-    const type = getContentType(body);
+async function downloadStatusMedia(message, type) {
+  const stream = await downloadContentFromMessage(message, type)
+  const chunks = []
 
-    const original =
-      body.imageMessage ||
-      body.videoMessage ||
-      {};
+  for await (const chunk of stream) {
+    chunks.push(chunk)
+  }
 
-    const statusCaption = original.caption || '';
+  return Buffer.concat(chunks)
+}
 
-    const header =
-      `📲 Status from ${senderName} (@${senderNumber})`;
+function getSenderInfo(msg, contactNames = new Map()) {
+  const jid =
+    msg.key?.participantAlt ||
+    msg.key?.participant ||
+    ''
 
-    const caption = statusCaption
-      ? `${header}\n\n${statusCaption}`
-      : header;
+  const number = jid.split('@')[0].split(':')[0]
+  const name =
+    contactNames.get(jid) ||
+    contactNames.get(`${number}@s.whatsapp.net`) ||
+    number ||
+    'Unknown'
 
-    // Download media
-    if (type === 'imageMessage' || type === 'videoMessage') {
-      const mediaType =
-        type === 'imageMessage' ? 'image' : 'video';
+  return { jid, number, name }
+}
 
-      let buffer;
+export default {
+  name: 'status',
 
-      try {
-        const stream = await downloadContentFromMessage(
-          body[type],
-          mediaType
-        );
+  async onStatus(sock, msg, utils) {
+    const { settings, sendToSelf, contactNames } = utils
 
-        const chunks = [];
-        for await (const chunk of stream) {
-          chunks.push(chunk);
+    try {
+      if (!msg?.key?.id || !msg.message) return
+      if (msg.key.fromMe) return
+
+      const { jid, number, name } =
+        getSenderInfo(msg, contactNames)
+
+      if (!jid) return
+
+      // 1. AUTO STATUS SEEN
+      if (settings.autoStatusView) {
+        try {
+          await sock.readMessages([msg.key])
+          console.log('✅ Status Seen:', number)
+        } catch (e) {
+          console.log('❌ Status Seen Failed:', e.message)
         }
-
-        buffer = Buffer.concat(chunks);
-      } catch (e) {
-        console.log('Media download failed:', e.message);
       }
 
-      if (!buffer?.length) {
-        buffer = await downloadMediaMessage(
+      // 2. AUTO STATUS LIKE
+      if (settings.autoStatusLike) {
+        try {
+          await sock.sendMessage('status@broadcast', {
+            react: {
+              text: '❤️',
+              key: msg.key
+            }
+          })
+          console.log('❤️ Status Liked:', number)
+        } catch (e) {
+          console.log('❌ Status Like Failed:', e.message)
+        }
+      }
+
+      // 3. SAVE STATUS TO YOUR OWN CHAT
+      if (!settings.saveViewedStatusToSelf) return
+
+      const body = unwrapMessage(msg.message)
+      const type = getContentType(body)
+
+      const header =
+        `📲 Status From: ${name}\n` +
+        `📞 Number: ${number}`
+
+      if (type === 'imageMessage') {
+        const media = await downloadStatusMedia(
+          body.imageMessage,
+          'image'
+        )
+
+        const caption =
+          `${header}\n\n` +
+          (body.imageMessage.caption || '')
+
+        await sendToSelf(
+          sock,
           {
-            key: {
-              ...msg.key,
-              remoteJid: 'status@broadcast',
-              participant,
-              fromMe: false
-            },
-            message: msg.message
+            image: media,
+            mimetype: body.imageMessage.mimetype || 'image/jpeg',
+            caption,
+            jpegThumbnail: body.imageMessage.jpegThumbnail
           },
-          'buffer',
-          {},
-          { reuploadRequest: sock.updateMediaMessage }
-        );
+          null,
+          jid
+        )
+
+        console.log('📸 Status Image Saved:', number)
+        return
       }
 
-      const content = type === 'imageMessage'
-        ? {
-            image: buffer,
-            mimetype: original.mimetype || 'image/jpeg',
-            caption
-          }
-        : {
-            video: buffer,
-            mimetype: original.mimetype || 'video/mp4',
-            caption
-          };
+      if (type === 'videoMessage') {
+        const media = await downloadStatusMedia(
+          body.videoMessage,
+          'video'
+        )
 
-      // Send as one quoted message to Yourself
-      await sock.sendMessage(
-        selfJid,
-        content,
-        { quoted: msg }
-      );
+        const caption =
+          `${header}\n\n` +
+          (body.videoMessage.caption || '')
 
-      console.log('✅ Status sent with caption:', senderNumber);
-      return;
+        await sendToSelf(
+          sock,
+          {
+            video: media,
+            mimetype: body.videoMessage.mimetype || 'video/mp4',
+            caption,
+            jpegThumbnail: body.videoMessage.jpegThumbnail
+          },
+          null,
+          jid
+        )
+
+        console.log('🎥 Status Video Saved:', number)
+        return
+      }
+
+      if (
+        type === 'conversation' ||
+        type === 'extendedTextMessage'
+      ) {
+        const text =
+          body.conversation ||
+          body.extendedTextMessage?.text ||
+          ''
+
+        await sendToSelf(
+          sock,
+          { text: `${header}\n\n${text}` },
+          null,
+          jid
+        )
+
+        console.log('📝 Text Status Saved:', number)
+      }
+
+    } catch (error) {
+      console.error('❌ Status Plugin Error:', error)
     }
-
-    // Text status
-    if (
-      type === 'conversation' ||
-      type === 'extendedTextMessage'
-    ) {
-      const text =
-        body.conversation ||
-        body.extendedTextMessage?.text ||
-        '';
-
-      await sock.sendMessage(
-        selfJid,
-        {
-          text: `${header}\n\n${text}`
-        },
-        { quoted: msg }
-      );
-    }
-
-  } catch (error) {
-    console.log('❌ Status Save Error:', error.message);
   }
 }
