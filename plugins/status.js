@@ -80,7 +80,7 @@ export default {
 
       const header =
         `📲 Status From: ${name}\n` +
-        `📞 Number: ${number}`
+        `📞 Number: @${number}`
 
       if (type === 'imageMessage') {
         const media = await downloadStatusMedia(
