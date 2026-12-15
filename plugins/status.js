@@ -44,12 +44,11 @@ export default {
       if (!msg?.key?.id || !msg.message) return
       if (msg.key.fromMe) return
 
-      const { jid, number, name } =
-        getSenderInfo(msg, contactNames)
+      const { jid, number } = getSenderInfo(msg, contactNames)
 
       if (!jid) return
 
-      // 1. AUTO STATUS SEEN
+      // AUTO STATUS SEEN
       if (settings.autoStatusView) {
         try {
           await sock.readMessages([msg.key])
@@ -59,7 +58,7 @@ export default {
         }
       }
 
-      // 2. AUTO STATUS LIKE
+      // AUTO STATUS LIKE
       if (settings.autoStatusLike) {
         try {
           await sock.sendMessage('status@broadcast', {
@@ -74,7 +73,7 @@ export default {
         }
       }
 
-      // 3. SAVE STATUS TO YOUR OWN CHAT
+      // SAVE STATUS
       if (!settings.saveViewedStatusToSelf) return
 
       const body = unwrapMessage(msg.message)
@@ -93,7 +92,7 @@ export default {
 
         const caption =
           `${header}\n\n` +
-          (body.imageMessage.caption || '')
+          (body.imageMessage.caption || 'Status')
 
         await sendToSelf(
           sock,
@@ -121,7 +120,7 @@ export default {
 
         const caption =
           `${header}\n\n` +
-          (body.videoMessage.caption || '')
+          (body.videoMessage.caption || 'Status')
 
         await sendToSelf(
           sock,
