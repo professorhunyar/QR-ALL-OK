@@ -1,3 +1,4 @@
+
 import {
   downloadContentFromMessage,
   getContentType
@@ -23,6 +24,7 @@ function getSenderInfo(msg, contactNames = new Map()) {
     ''
 
   const number = jid.split('@')[0].split(':')[0]
+
   const name =
     contactNames.get(jid) ||
     contactNames.get(`${number}@s.whatsapp.net`) ||
@@ -79,9 +81,10 @@ export default {
       const type = getContentType(body)
 
       const header =
-        `📲 Status From: ${name}\n` +
+        `📲 Status From:\n${number}\n` +
         `📞 Number: @${number}`
 
+      // IMAGE STATUS
       if (type === 'imageMessage') {
         const media = await downloadStatusMedia(
           body.imageMessage,
@@ -98,6 +101,7 @@ export default {
             image: media,
             mimetype: body.imageMessage.mimetype || 'image/jpeg',
             caption,
+            mentions: [jid],
             jpegThumbnail: body.imageMessage.jpegThumbnail
           },
           null,
@@ -108,6 +112,7 @@ export default {
         return
       }
 
+      // VIDEO STATUS
       if (type === 'videoMessage') {
         const media = await downloadStatusMedia(
           body.videoMessage,
@@ -124,6 +129,7 @@ export default {
             video: media,
             mimetype: body.videoMessage.mimetype || 'video/mp4',
             caption,
+            mentions: [jid],
             jpegThumbnail: body.videoMessage.jpegThumbnail
           },
           null,
@@ -134,6 +140,7 @@ export default {
         return
       }
 
+      // TEXT STATUS
       if (
         type === 'conversation' ||
         type === 'extendedTextMessage'
@@ -145,7 +152,10 @@ export default {
 
         await sendToSelf(
           sock,
-          { text: `${header}\n\n${text}` },
+          {
+            text: `${header}\n\n${text}`,
+            mentions: [jid]
+          },
           null,
           jid
         )
