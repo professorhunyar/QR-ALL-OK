@@ -11,6 +11,7 @@ export default {
 
     const body = unwrapMessage(msg.message || {})
     const type = getContentType(body)
+
     if (!type) return
 
     if (type === 'conversation' || type === 'extendedTextMessage') {
@@ -47,13 +48,72 @@ export default {
     const key = protocolMsg.key
     if (!key?.id || !key.remoteJid) return
 
-    // Status delete ko statusdelete.js handle karega — skip
-    if (key.remoteJid === 'status@broadcast') return
-
     if (processedDeletes.has(key.id)) return
     processedDeletes.add(key.id)
     if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
 
+    // ==========================================
+    // STATUS DELETE RECOVERY
+    // ==========================================
+    if (key.remoteJid === 'status@broadcast') {
+      if (!global.statusKeyCache || !global.statusKeyCache.has(key.id)) {
+        console.log('⚠️ Status delete: key not found in cache')
+        return
+      }
+
+      const deletedStatusKey = global.statusKeyCache.get(key.id)
+      let participant = deletedStatusKey.participant || deletedStatusKey.remoteJid || ''
+
+      if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
+        try {
+          const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
+          if (pnJid) participant = pnJid
+        } catch (e) {}
+      }
+
+      const senderNumber = participant.split('@')[0].split(':')[0]
+      let senderName = senderNumber
+
+      if (utils.contactNames && typeof utils.contactNames.get === 'function') {
+        const savedName = utils.contactNames.get(participant) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
+        if (savedName) senderName = savedName
+      }
+
+      const label = `🚨 *STATUS DELETED*\n_Isne lagaya tha:_ *${senderName}*\n@${senderNumber}`
+
+      if (global.statusDiskCache && global.statusDiskCache.has(key.id)) {
+        const cached = global.statusDiskCache.get(key.id)
+        try {
+          const mediaLabel = cached.type === 'imageMessage' ? 'Photo' : cached.type === 'videoMessage' ? 'Video' : 'Status'
+          const caption = `${label}\n_${mediaLabel}_${cached.caption ? `\n\n${cached.caption}` : ''}`
+
+          if (cached.type === 'imageMessage') {
+            await utils.sendToSelf(sock, { image: cached.buffer, caption }, null, participant)
+          } else if (cached.type === 'videoMessage') {
+            await utils.sendToSelf(sock, { video: cached.buffer, caption }, null, participant)
+          }
+          console.log(`✅ Deleted Status Recovered with Media from ${senderNumber}`)
+          global.statusDiskCache.delete(key.id)
+        } catch (e) {
+          console.log('❌ Status Delete Media Recovery Failed:', e.message)
+          await utils.sendToSelf(sock, { text: `${label}\n\n_Yeh status delete kar diya gaya hai, lekin media recover nahi ho saka._` }, null, participant)
+        }
+      } else {
+        try {
+          await utils.sendToSelf(sock, { text: `${label}\n\n_Yeh status abhi delete kar diya gaya hai. Media cache mein nahi hai._` }, null, participant)
+          console.log(`✅ Deleted Status Recovered (text only) from ${senderNumber}`)
+        } catch (e) {
+          console.log('❌ Status Delete Recovery Failed:', e.message)
+        }
+      }
+
+      global.statusKeyCache.delete(key.id)
+      return
+    }
+
+    // ==========================================
+    // NORMAL MESSAGE DELETE RECOVERY
+    // ==========================================
     const cachedData = mediaCache.get(key.id)
     const cachedMsg = utils.getCachedMessage(key)
 
