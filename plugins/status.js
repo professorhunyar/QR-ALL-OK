@@ -62,15 +62,15 @@ export default {
         const originalCaption = String(body[type]?.caption || '').trim()
         const mediaLabel = type === 'imageMessage' ? 'Photo' : type === 'videoMessage' ? 'Video' : 'Status'
 
-        // WhatsApp-style Status Label Preview (custom formatted)
-        let caption = `*${senderName} · Status*\n_${mediaLabel}_`
+        // WhatsApp-style caption with number/mention
+        let caption = `*${senderName} · Status*\n_${mediaLabel}_\n@${senderNumber}`
         if (originalCaption) caption += `\n\n${originalCaption}`
 
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           let buffer = null
 
-          // FAST: downloadContentFromMessage pehle
+          // Fast download
           try {
             const stream = await downloadContentFromMessage(body[type], mediaType)
             const chunks = []
@@ -80,7 +80,7 @@ export default {
             console.log('⚠️ fast download failed:', e.message)
           }
 
-          // Fallback: downloadMediaMessage
+          // Fallback
           if (!buffer || !buffer.length) {
             try {
               const dummyMsg = {
@@ -115,7 +115,6 @@ export default {
               ? { image: buffer, caption }
               : { video: buffer, caption }
 
-            // Original thumbnail use karo agar hai
             if (body[type]?.jpegThumbnail) {
               sendContent.jpegThumbnail = body[type].jpegThumbnail
             }
