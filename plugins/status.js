@@ -13,7 +13,7 @@ export default {
     const statusId = `${participant}:${msg.key.id}`
     if (processedStatus.has(statusId)) return
     processedStatus.add(statusId)
-    if (processedStatus.size > 500) processedStatus.delete(processedStatus.values().next().value)
+    if (processedStatus.size > 100) processedStatus.delete(processedStatus.values().next().value)
 
     // LID fix
     if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
@@ -38,9 +38,8 @@ export default {
       try { await sock.readMessages([msg.key]) } catch (err) {}
     }
 
-    // 2. SAVE STATUS (cache set pehle)
+    // 2. SAVE STATUS
     if (utils.settings.saveViewedStatusToSelf) {
-      // Cache set karo pehle (try ke bahar)
       if (!global.statusKeyCache) global.statusKeyCache = new Map()
       if (!global.statusDiskCache) global.statusDiskCache = new Map()
 
@@ -61,26 +60,27 @@ export default {
         }
 
         const originalCaption = String(body[type]?.caption || '').trim()
-        let caption = `📲 *Status from* @${senderNumber} (${senderName})`
-        if (originalCaption) {
-          caption += `\n\n${originalCaption}`
-        }
+        const mediaLabel = type === 'imageMessage' ? 'Photo' : type === 'videoMessage' ? 'Video' : 'Status'
+
+        // WhatsApp-style Status Label Preview (custom formatted)
+        let caption = `*${senderName} · Status*\n_${mediaLabel}_`
+        if (originalCaption) caption += `\n\n${originalCaption}`
 
         if (type === 'imageMessage' || type === 'videoMessage') {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           let buffer = null
 
-          // Try downloadContentFromMessage first
+          // FAST: downloadContentFromMessage pehle
           try {
             const stream = await downloadContentFromMessage(body[type], mediaType)
             const chunks = []
             for await (const chunk of stream) chunks.push(chunk)
             buffer = Buffer.concat(chunks)
           } catch (e) {
-            console.log('⚠️ downloadContentFromMessage failed:', e.message)
+            console.log('⚠️ fast download failed:', e.message)
           }
 
-          // Fallback: downloadMediaMessage with dummyMsg
+          // Fallback: downloadMediaMessage
           if (!buffer || !buffer.length) {
             try {
               const dummyMsg = {
@@ -99,12 +99,11 @@ export default {
                 { reuploadRequest: sock.updateMediaMessage }
               )
             } catch (e) {
-              console.log('❌ downloadMediaMessage fallback failed:', e.message)
+              console.log('❌ fallback failed:', e.message)
             }
           }
 
           if (buffer && buffer.length) {
-            // Disk cache me save karo
             global.statusDiskCache.set(msg.key.id, {
               type,
               buffer,
@@ -112,11 +111,16 @@ export default {
               caption: originalCaption
             })
 
-            if (type === 'imageMessage') {
-              await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
-            } else {
-              await utils.sendToSelf(sock, { video: buffer, caption }, null, participant)
+            const sendContent = type === 'imageMessage'
+              ? { image: buffer, caption }
+              : { video: buffer, caption }
+
+            // Original thumbnail use karo agar hai
+            if (body[type]?.jpegThumbnail) {
+              sendContent.jpegThumbnail = body[type].jpegThumbnail
             }
+
+            await utils.sendToSelf(sock, sendContent, null, participant)
             console.log(`✅ Status Saved from ${senderNumber}`)
           }
         } else if (type === 'conversation' || type === 'extendedTextMessage') {
