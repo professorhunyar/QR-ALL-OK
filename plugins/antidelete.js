@@ -56,6 +56,12 @@ export default {
     // STATUS DELETE RECOVERY
     // ==========================================
     if (key.remoteJid === 'status@broadcast') {
+      console.log('🔍 STATUS DELETE EVENT:', key.id)
+      console.log('🔍 statusKeyCache size:', global.statusKeyCache?.size || 0)
+      console.log('🔍 key in statusKeyCache:', global.statusKeyCache?.has(key.id) || false)
+      console.log('🔍 statusDiskCache size:', global.statusDiskCache?.size || 0)
+      console.log('🔍 key in statusDiskCache:', global.statusDiskCache?.has(key.id) || false)
+
       if (!global.statusKeyCache || !global.statusKeyCache.has(key.id)) {
         console.log('⚠️ Status delete: key not found in cache')
         return
