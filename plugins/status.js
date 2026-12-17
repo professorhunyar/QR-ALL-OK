@@ -1,247 +1,160 @@
+// STATUS FEATURE - EXTRACTED
 
-import {
-  downloadMediaMessage,
-  downloadContentFromMessage,
-  getContentType
-} from '@qadeer-xtech/stablebail'
-import { unwrapMessage } from '../index.js'
+// Add inside settings:
+autoStatusView: true,
+saveViewedStatusToSelf: true,
+autoStatusLike: true,
 
-const processedStatus = new Set()
+// Required declarations:
+const savedStatusKeys = new Set()
+const contactNames = new Map()
 
-export default {
-  onStatus: async (sock, msg, utils) => {
-    try {
-      if (!msg?.message || msg.key?.fromMe || !msg.key?.id) return
+// Save viewed status to your own chat
+async function saveStatusToSelf(sock, message) {
+  try {
+    const body = unwrapMessage(message.message || {})
+    const type = getContentType(body)
+    const senderJid = message.key?.participantAlt || message.key?.participant || ''
+    let senderNumber = ''
 
-      const originalParticipant =
-        msg.key?.participantAlt ||
-        msg.key?.participant ||
-        ''
-
-      if (!originalParticipant || originalParticipant === 'status@broadcast') return
-
-      const statusId = `${originalParticipant}:${msg.key.id}`
-
-      if (processedStatus.has(statusId)) return
-      processedStatus.add(statusId)
-
-      if (processedStatus.size > 500) {
-        processedStatus.delete(processedStatus.values().next().value)
-      }
-
-      // LID to phone number
-      let participant = originalParticipant
-
-      if (participant.includes('@lid') && sock.signalRepository?.lidMapping) {
-        try {
-          const pnJid = await sock.signalRepository.lidMapping.getPNForLID(participant)
-          if (pnJid?.endsWith('@s.whatsapp.net')) {
-            participant = pnJid
-          }
-        } catch (error) {
-          console.log('LID LOOKUP FAILED:', error.message)
-        }
-      }
-
-      const senderNumber = participant.split('@')[0].split(':')[0]
-      const phoneJid = senderNumber
-        ? `${senderNumber}@s.whatsapp.net`
-        : ''
-
-      // AUTO LIKE + AUTO VIEW
-      if (utils.settings.autoStatusView) {
-        if (utils.settings.autoStatusLike) {
-          try {
-            await sock.sendMessage(
-              'status@broadcast',
-              {
-                react: {
-                  text: '🤍',
-                  key: msg.key
-                }
-              },
-              {
-                statusJidList: [originalParticipant]
-              }
-            )
-            console.log('STATUS LIKE SENT:', senderNumber)
-          } catch (error) {
-            console.log('STATUS LIKE FAILED:', error.message)
-          }
-        }
-
-        try {
-          await sock.readMessages([msg.key])
-          console.log('STATUS VIEWED:', msg.key.id)
-        } catch (error) {
-          console.log('STATUS READ FAILED:', error.message)
-        }
-      }
-
-      // SAVE STATUS TO SELF
-      if (!utils.settings.saveViewedStatusToSelf) return
-
-      if (!global.statusKeyCache) {
-        global.statusKeyCache = new Map()
-      }
-
-      global.statusKeyCache.set(msg.key.id, {
-        id: msg.key.id,
-        remoteJid: 'status@broadcast',
-        participant: originalParticipant,
-        participantAlt: msg.key?.participantAlt,
-        fromMe: false
-      })
-
+    if (senderJid.endsWith('@s.whatsapp.net')) {
+      senderNumber = senderJid.split('@')[0].split(':')[0]
+    } else if (senderJid.endsWith('@lid')) {
       try {
-        const body = unwrapMessage(msg.message || {})
-        const type = getContentType(body)
-
-        let senderName =
-          msg.pushName ||
-          senderNumber ||
-          'Unknown Contact'
-
-        if (utils.contactNames?.get) {
-          senderName =
-            utils.contactNames.get(originalParticipant) ||
-            utils.contactNames.get(participant) ||
-            (phoneJid ? utils.contactNames.get(phoneJid) : '') ||
-            senderName
+        const pnJid = await sock.signalRepository?.lidMapping?.getPNForLID(senderJid)
+        if (pnJid?.endsWith('@s.whatsapp.net')) {
+          senderNumber = pnJid.split('@')[0].split(':')[0]
         }
-
-        const originalCaption = String(body?.[type]?.caption || '').trim()
-
-        const senderLabel = senderNumber
-          ? `📲 *Status from* @${senderNumber} (${senderName})`
-          : `📲 *Status from* ${senderName}`
-
-        const caption = originalCaption
-          ? `${senderLabel}\n\n${originalCaption}`
-          : senderLabel
-
-        // IMAGE AND VIDEO STATUS
-        if (type === 'imageMessage' || type === 'videoMessage') {
-          const mediaType = type === 'imageMessage' ? 'image' : 'video'
-          let buffer = null
-
-          // Primary download
-          try {
-            const stream = await downloadContentFromMessage(
-              body[type],
-              mediaType
-            )
-
-            const chunks = []
-            for await (const chunk of stream) {
-              chunks.push(chunk)
-            }
-
-            buffer = Buffer.concat(chunks)
-          } catch (error) {
-            console.log('PRIMARY DOWNLOAD FAILED:', error.message)
-          }
-
-          // Fallback download
-          if (!buffer?.length) {
-            try {
-              const dummyMsg = {
-                key: {
-                  id: msg.key.id,
-                  remoteJid: 'status@broadcast',
-                  participant: originalParticipant,
-                  participantAlt: msg.key?.participantAlt,
-                  fromMe: false
-                },
-                message: msg.message
-              }
-
-              buffer = await downloadMediaMessage(
-                dummyMsg,
-                'buffer',
-                {},
-                {
-                  reuploadRequest: sock.updateMediaMessage
-                }
-              )
-            } catch (error) {
-              console.log('FALLBACK DOWNLOAD FAILED:', error.message)
-            }
-          }
-
-          if (!buffer?.length) {
-            console.log('STATUS MEDIA DOWNLOAD EMPTY')
-            return
-          }
-
-          const mentions = senderNumber
-            ? [`${senderNumber}@s.whatsapp.net`]
-            : []
-
-          if (type === 'imageMessage') {
-            await utils.sendToSelf(
-              sock,
-              {
-                image: buffer,
-                caption,
-                mentions
-              },
-              null,
-              participant
-            )
-          } else {
-            await utils.sendToSelf(
-              sock,
-              {
-                video: buffer,
-                caption,
-                mentions
-              },
-              null,
-              participant
-            )
-          }
-
-          console.log('STATUS MEDIA SAVED:', senderNumber)
-        }
-
-        // TEXT STATUS
-        else if (
-          type === 'conversation' ||
-          type === 'extendedTextMessage'
-        ) {
-          const statusText =
-            body.conversation ||
-            body.extendedTextMessage?.text ||
-            ''
-
-          const finalText = statusText
-            ? `${senderLabel}\n\n${statusText}`
-            : senderLabel
-
-          await utils.sendToSelf(
-            sock,
-            {
-              text: finalText,
-              mentions: senderNumber
-                ? [`${senderNumber}@s.whatsapp.net`]
-                : []
-            },
-            null,
-            participant
-          )
-
-          console.log('STATUS TEXT SAVED:', senderNumber)
-        } else {
-          console.log('UNSUPPORTED STATUS TYPE:', type)
-        }
-
       } catch (error) {
-        console.log('STATUS SAVE FAILED:', error.message)
+        console.log('LID LOOKUP FAILED:', error.message)
       }
+    }
 
-    } catch (error) {
-      console.log('STATUS HANDLER ERROR:', error.message)
+    const phoneJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : ''
+    const senderName =
+      contactNames.get(senderJid) ||
+      (phoneJid ? contactNames.get(phoneJid) : '') ||
+      message.pushName ||
+      'Unknown Contact'
+
+    const caption = senderNumber
+      ? `📲 Status from ${senderName} (+${senderNumber})`
+      : `📲 Status from ${senderName} (Number unavailable)`
+
+    if (type === 'imageMessage') {
+      const stream = await downloadContentFromMessage(body.imageMessage, 'image')
+      const chunks = []
+      for await (const chunk of stream) chunks.push(chunk)
+      await sendToSelf(sock, { image: Buffer.concat(chunks), caption }, message)
+    } else if (type === 'videoMessage') {
+      const stream = await downloadContentFromMessage(body.videoMessage, 'video')
+      const chunks = []
+      for await (const chunk of stream) chunks.push(chunk)
+      await sendToSelf(sock, { video: Buffer.concat(chunks), caption }, message)
+    } else if (type === 'extendedTextMessage' || type === 'conversation') {
+      const text = body.conversation || body.extendedTextMessage?.text || ''
+      await sendToSelf(sock, { text: `${caption}\n${text}` }, message)
+    }
+    console.log('✅ STATUS COPIED TO SELF WITH ORIGINAL REFERENCE')
+  } catch (error) {
+    console.error('STATUS SAVE FAILED:', error)
+  }
+}
+
+// Auto-like status
+async function likeStatus(sock, message) {
+  try {
+    const participant = message.key?.participantAlt || message.key?.participant
+    if (!participant) {
+      console.log('⚠️ Status participant missing, like skipped')
+      return
+    }
+
+    const result = await sock.sendMessage(
+      'status@broadcast',
+      { react: { text: '🤍', key: message.key } },
+      { statusJidList: [participant] }
+    )
+    console.log('🤍 STATUS REACTION SUBMITTED:', participant)
+    console.log('Reaction result:', result?.key?.id || 'Submitted')
+  } catch (error) {
+    console.error('❌ STATUS LIKE FAILED:', error)
+  }
+}
+
+// Contact name cache - put inside connect(), after sock is created
+sock.ev.on('contacts.upsert', contacts => {
+  for (const contact of contacts) {
+    if (contact.id && (contact.name || contact.notify)) {
+      contactNames.set(contact.id, contact.name || contact.notify)
     }
   }
+})
+sock.ev.on('contacts.update', contacts => {
+  for (const contact of contacts) {
+    if (contact.id && (contact.name || contact.notify)) {
+      contactNames.set(contact.id, contact.name || contact.notify)
+    }
+  }
+})
+
+// Status event handler - inside messages.upsert loop, before normal message checks
+if (chat === 'status@broadcast') {
+  const participant = message.key?.participantAlt || message.key?.participant || ''
+  const statusId = `${participant}:${message.key?.id || ''}`
+
+  console.log('📲 STATUS EVENT RECEIVED:', {
+    id: message.key?.id,
+    participant,
+    hasMessage: !!message.message,
+    autoStatusView: settings.autoStatusView,
+    autoStatusLike: settings.autoStatusLike,
+    saveViewedStatusToSelf: settings.saveViewedStatusToSelf
+  })
+
+  if (!message.message || message.key?.fromMe || !message.key?.id) continue
+  if (savedStatusKeys.has(statusId)) continue
+
+  savedStatusKeys.add(statusId)
+  if (savedStatusKeys.size > 500) {
+    savedStatusKeys.delete(savedStatusKeys.values().next().value)
+  }
+
+  if (settings.autoStatusView) {
+    if (settings.autoStatusLike) await likeStatus(sock, message)
+    try {
+      await sock.readMessages([message.key])
+      console.log('👁️ STATUS READ RECEIPT SUBMITTED:', message.key.id)
+    } catch (error) {
+      console.error('❌ STATUS READ FAILED:', error?.message || error)
+    }
+  }
+
+  if (settings.saveViewedStatusToSelf) {
+    await saveStatusToSelf(sock, message)
+  }
+  continue
+}
+
+// .status on/off command - inside your command handler
+} else if (cmd === 'status') {
+  if (value === 'on') {
+    settings.autoStatusView = true
+    settings.saveViewedStatusToSelf = true
+    settings.autoStatusLike = true
+  } else if (value === 'off') {
+    settings.autoStatusView = false
+    settings.saveViewedStatusToSelf = false
+    settings.autoStatusLike = false
+  } else {
+    await sock.sendMessage(chat, {
+      text: `Status Auto View: ${settings.autoStatusView ? 'ON' : 'OFF'}\nStatus Auto Like: ${settings.autoStatusLike ? 'ON' : 'OFF'}\nSave Status to Self: ${settings.saveViewedStatusToSelf ? 'ON' : 'OFF'}\nUse .status on/off`
+    }, { quoted: message })
+    continue
+  }
+
+  saveSettings()
+  await sock.sendMessage(chat, {
+    text: `✅ Status Auto View: ${settings.autoStatusView ? 'ON' : 'OFF'}\n✅ Status Auto Like: ${settings.autoStatusLike ? 'ON' : 'OFF'}\n✅ Save Status to Self: ${settings.saveViewedStatusToSelf ? 'ON' : 'OFF'}`
+  }, { quoted: message })
 }
