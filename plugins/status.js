@@ -40,8 +40,10 @@ export default {
 
     // 2. SAVE STATUS (cache set pehle)
     if (utils.settings.saveViewedStatusToSelf) {
-      // Cache set karo pehle taaki delete recovery kaam kare
+      // Cache set karo pehle (try ke bahar)
       if (!global.statusKeyCache) global.statusKeyCache = new Map()
+      if (!global.statusDiskCache) global.statusDiskCache = new Map()
+
       global.statusKeyCache.set(msg.key.id, {
         id: msg.key.id,
         remoteJid: 'status@broadcast',
@@ -58,7 +60,6 @@ export default {
           senderName = utils.contactNames.get(participant) || (phoneJid ? utils.contactNames.get(phoneJid) : '') || senderName
         }
 
-        // Caption me mention + number + original caption sab kuch
         const originalCaption = String(body[type]?.caption || '').trim()
         let caption = `📲 *Status from* @${senderNumber} (${senderName})`
         if (originalCaption) {
@@ -69,6 +70,7 @@ export default {
           const mediaType = type === 'imageMessage' ? 'image' : 'video'
           let buffer = null
 
+          // Try downloadContentFromMessage first
           try {
             const stream = await downloadContentFromMessage(body[type], mediaType)
             const chunks = []
@@ -78,6 +80,7 @@ export default {
             console.log('⚠️ downloadContentFromMessage failed:', e.message)
           }
 
+          // Fallback: downloadMediaMessage with dummyMsg
           if (!buffer || !buffer.length) {
             try {
               const dummyMsg = {
@@ -101,6 +104,14 @@ export default {
           }
 
           if (buffer && buffer.length) {
+            // Disk cache me save karo
+            global.statusDiskCache.set(msg.key.id, {
+              type,
+              buffer,
+              mimetype: body[type].mimetype,
+              caption: originalCaption
+            })
+
             if (type === 'imageMessage') {
               await utils.sendToSelf(sock, { image: buffer, caption }, null, participant)
             } else {
@@ -120,5 +131,3 @@ export default {
     }
   }
 }
-
-ye bailieys use kr rha jo code tumne dia wo is bailiey ke hsiab se set krdo baki sb jo code tumne dia wesa hi ho
