@@ -11,7 +11,6 @@ export default {
 
     const body = unwrapMessage(msg.message || {})
     const type = getContentType(body)
-    
     if (!type) return
 
     if (type === 'conversation' || type === 'extendedTextMessage') {
@@ -26,10 +25,15 @@ export default {
         const chunks = []
         for await (const chunk of stream) chunks.push(chunk)
         const buffer = Buffer.concat(chunks)
-        
+
         if (buffer.length > 0) {
-          mediaCache.set(msg.key.id, { 
-            type, buffer, mimetype: body[type].mimetype, ptt: body[type].ptt, fileName: body[type].fileName, caption: body[type].caption || ''
+          mediaCache.set(msg.key.id, {
+            type,
+            buffer,
+            mimetype: body[type].mimetype,
+            ptt: body[type].ptt,
+            fileName: body[type].fileName,
+            caption: body[type].caption || ''
           })
           if (mediaCache.size > 100) mediaCache.delete(mediaCache.keys().next().value)
         }
@@ -39,54 +43,27 @@ export default {
 
   onDelete: async (sock, protocolMsg, utils) => {
     if (!utils.settings.antiDelete) return
-    
+
     const key = protocolMsg.key
     if (!key?.id || !key.remoteJid) return
+
+    // Status delete ko statusdelete.js handle karega — skip
+    if (key.remoteJid === 'status@broadcast') return
 
     if (processedDeletes.has(key.id)) return
     processedDeletes.add(key.id)
     if (processedDeletes.size > 100) processedDeletes.delete(processedDeletes.values().next().value)
 
-    // ==========================================
-    // 1. STATUS DELETE RECOVERY
-    // ==========================================
-    if (global.statusKeyCache && global.statusKeyCache.has(key.id)) {
-      const deletedStatusKey = global.statusKeyCache.get(key.id)
-      
-      let participant = deletedStatusKey.participant || deletedStatusKey.remoteJid || ''
-      let senderName = participant.split('@')[0]
-      
-      if (utils.contactNames && typeof utils.contactNames.get === 'function') {
-        const savedName = utils.contactNames.get(participant) || utils.contactNames.get(`${participant.split('@')[0]}@s.whatsapp.net`)
-        if (savedName) senderName = savedName
-      }
-
-      const label = `🚨 *STATUS DELETED*\nIsne lagaya tha: ${senderName}`
-      
-      try {
-        await utils.sendToSelf(sock, { text: `${label}\n\n_Yeh status abhi delete kar diya gaya hai._` }, null, participant)
-        console.log('✅ Deleted Status Recovered')
-      } catch (e) {
-        console.log('❌ Status Delete Recovery Failed:', e.message)
-      }
-      
-      global.statusKeyCache.delete(key.id)
-      return
-    }
-
-    // ==========================================
-    // 2. NORMAL MESSAGE DELETE RECOVERY
-    // ==========================================
     const cachedData = mediaCache.get(key.id)
     const cachedMsg = utils.getCachedMessage(key)
-    
+
     if (!cachedData && !cachedMsg) {
       console.log('❌ Delete Event: Message not found in cache')
       return
     }
 
     let sender = key.participant || cachedMsg?.key?.participant || cachedMsg?.key?.remoteJid || key.remoteJid
-    
+
     if (sender.includes('@lid') && sock.signalRepository?.lidMapping) {
       try {
         const pnJid = await sock.signalRepository.lidMapping.getPNForLID(sender)
@@ -94,15 +71,15 @@ export default {
       } catch (e) {}
     }
 
-    let senderNumber = sender.split('@')[0].split(':')[0]
+    const senderNumber = sender.split('@')[0].split(':')[0]
     let senderName = senderNumber
-    
+
     if (utils.contactNames && typeof utils.contactNames.get === 'function') {
       const savedName = utils.contactNames.get(sender) || utils.contactNames.get(`${senderNumber}@s.whatsapp.net`)
       if (savedName) senderName = savedName
     }
-    
-    const label = `🗑️ *Deleted Message*\nIsne bheji: ${senderName}`
+
+    const label = `🗑️ *Deleted Message*\n_Isne bheji:_ *${senderName}*\n@${senderNumber}`
 
     try {
       if (cachedData) {
@@ -119,11 +96,10 @@ export default {
         } else if (cachedData.type === 'documentMessage') {
           await utils.sendToSelf(sock, { document: cachedData.buffer, mimetype: cachedData.mimetype, fileName: cachedData.fileName, caption: `${label}\n\n${cachedData.caption}` }, null, sender)
         }
-      } 
-      else if (cachedMsg?.message) {
+      } else if (cachedMsg?.message) {
         const body = unwrapMessage(cachedMsg.message)
         const type = getContentType(body)
-        
+
         if (type === 'conversation' || type === 'extendedTextMessage') {
           const text = body.conversation || body.extendedTextMessage?.text || ''
           await utils.sendToSelf(sock, { text: `${label}\n\n${text}` }, null, sender)
@@ -132,7 +108,7 @@ export default {
           const chunks = []
           for await (const c of stream) chunks.push(c)
           const buffer = Buffer.concat(chunks)
-          
+
           const caption = `${label}${body[type].caption ? `\n\n${body[type].caption}` : ''}`
           if (type === 'imageMessage') await utils.sendToSelf(sock, { image: buffer, caption }, null, sender)
           else if (type === 'videoMessage') await utils.sendToSelf(sock, { video: buffer, caption }, null, sender)
@@ -143,7 +119,6 @@ export default {
 
       console.log(`✅ Anti-Delete Recovered`)
       mediaCache.delete(key.id)
-      
     } catch (error) {
       console.error('❌ Anti-Delete Error:', error.message)
     }
